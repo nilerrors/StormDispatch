@@ -3,8 +3,8 @@
 **/Scenarios.zip
 
 # python specific
-**/venv/**
-**/__pycache__/**
+**/venv
+**/__pycache__
 
-./plan.json
-./statistic.txt
+/plan.json
+/statistics.txt
