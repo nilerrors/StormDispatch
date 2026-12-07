@@ -48,10 +48,9 @@ def test_every_config_file_is_mentioned_in_the_readme():
 
 def test_readme_commands_point_to_existing_modules():
     # What: every command of the README refers to a file that exists, and the requirements name pytest.
-    for command in ("run.py", "ers/validator.py", "evaluation/sampled_truth.py", "evaluation/sensitivity.py", "evaluation/report_numbers.py"):
+    for command in ("run.py", "ers/validator.py"):
         assert (ROOT / command).is_file()
-    for text in ("python run.py", "python -m ers.validator", "python -m evaluation.sampled_truth",
-                 "python -m evaluation.sensitivity", "python -m evaluation.report_numbers"):
+    for text in ("python run.py", "python -m ers.validator"):
         assert text in README
     assert "pytest" in (ROOT / "requirements.txt").read_text(encoding="utf-8")
 

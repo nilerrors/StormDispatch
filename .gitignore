@@ -1,10 +1,12 @@
 # project specific
-**/Scenarios/**
-**/Scenarios.zip
+Scenarios/
+Quickstart/
+/Scenarios.zip
 
 # python specific
 **/venv
 **/__pycache__
+.pytest_cache/
 
 /plan.json
 /statistics.txt

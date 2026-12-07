@@ -55,10 +55,6 @@ class Config:
     risk_flag_threshold: float = 0.2
     validate_after_run: bool = True
     output_dir: str = "."
-    # Tests only, never used by run.py
-    n_worlds: int = 1000
-    seed: int = 12345
-    sample_traffic: bool = False
 
 
 def require(condition: bool, message: str) -> None:
@@ -110,11 +106,8 @@ def validate_config(config: Config) -> None:
     require(is_number(config.release_step) and config.release_step > 0, "release_step must be a number > 0")
     require(is_number(config.day_end) and config.day_end >= 0, "day_end must be a number >= 0")
     require(is_number(config.risk_flag_threshold) and 0 <= config.risk_flag_threshold <= 1, "risk_flag_threshold must be in [0, 1]")
-    require(is_integer(config.n_worlds) and config.n_worlds >= 1, "n_worlds must be an integer >= 1")
-    require(is_integer(config.seed), "seed must be an integer")
     require(isinstance(config.output_dir, str), "output_dir must be text")
-    for name in ("relax_on_deadline", "wait_tiebreak_latest_deadline", "validate_after_run", "sample_traffic",
-                 "allow_teams"):
+    for name in ("relax_on_deadline", "wait_tiebreak_latest_deadline", "validate_after_run", "allow_teams"):
         require(isinstance(getattr(config, name), bool), f"{name} must be true or false")
 
 

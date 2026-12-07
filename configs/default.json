@@ -29,8 +29,5 @@
   "day_end": 43200.0,
   "risk_flag_threshold": 0.2,
   "validate_after_run": true,
-  "output_dir": ".",
-  "n_worlds": 1000,
-  "seed": 12345,
-  "sample_traffic": false
+  "output_dir": "."
 }

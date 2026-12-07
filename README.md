@@ -1,7 +1,8 @@
 # Emergency Response Decision-Support System
 
 A decision-support system that assigns emergency responders to incidents and plans their routes through a city
-graph after a severe storm. Road conditions are uncertain and incidents become known only when they appear.
+graph after a severe storm. Road conditions are uncertain and incidents become known only when they are released.
+Incidents can need several skills (served by a team), and responders work in shifts.
 Practicum project for Artificial Intelligence (University of Antwerp).
 
 ## Requirements and installation
@@ -15,8 +16,17 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-The scenario data is not part of this repository. Put the `Scenarios` folder (with `Scenario1`, `Scenario2`, ...)
-in the repository root, or point the tests to it with the environment variable `ERS_SCENARIOS_DIR`.
+The supplied incident generator (`incident_generator.py`, `demand_process.py`, see `GENERATOR_README.md`) and the
+fixed city (`city/`) are in the repository root. Generated days are not committed: the same seed, split and day
+always reproduce the same incidents.
+
+```
+python incident_generator.py --seed 42 --training 96 --validation 24 --output Scenarios
+python incident_generator.py --seed 73 --evaluation 8 --output Evaluation
+```
+
+`tests/data/` holds the three small Assignment 1 scenarios used by the tests (another folder can be given with the
+environment variable `ERS_SCENARIOS_DIR`).
 
 ## Running a scenario
 
@@ -25,10 +35,10 @@ python run.py Scenarios/Scenario1
 ```
 
 A generated day can also run without writing a folder: the incidents then come straight from the supplied
-`IncidentGenerator` (scenario_dir is the city folder; `--generator-dir` defaults to its parent):
+`IncidentGenerator` (scenario_dir is the city folder; `--generator-dir` defaults to its parent, the repository root):
 
 ```
-python run.py generator/city --day 0 --split training --seed 42
+python run.py city --day 0 --split training --seed 42
 ```
 
 A scenario folder contains `city_graph.json`, `responders.csv`, `incidents.csv`, `road_reports.csv`,
@@ -43,6 +53,9 @@ checks the plan with an independent validator.
 | `--output-dir DIR` | where `plan.json` and `statistics.txt` are written |
 | `--config FILE` | JSON file with parameter values (see Configuration) |
 | `--set KEY=VALUE` | override one parameter, for example `--set deadline_mode=soft`; repeatable |
+| `--day N` | run generated day N (zero-based) from the generator instead of an `incidents.csv` |
+| `--split`, `--seed`, `--demand-scale` | which generated day: `training`, `validation` or `evaluation`; master seed (42); demand scale (1.0) |
+| `--generator-dir DIR` | folder with `incident_generator.py` (default: the parent of scenario_dir) |
 
 Exit code 0: success. 1: bad configuration or scenario files. 2: the validator found errors (the output files are kept).
 
@@ -60,14 +73,20 @@ Exit code 0: success. 1: bad configuration or scenario files. 2: the validator f
   at the incident has a path of one node.
 
 `statistics.txt` contains the required lines (incidents handled, responders used, average response time, deadlines met)
-and extra lines (incidents unhandled, handled late, assignments on relaxed routes, unhandled reasons) followed by the
-parameters the estimates depend on. Definitions:
+and extra lines (incidents unhandled, handled late, assignments on relaxed routes, incidents served by a team, total
+wait for teammates on scene, average release delay, unhandled reasons) followed by the parameters the estimates depend
+on. Definitions:
 
-- Time unit: seconds. Response time = arrival time minus incident timestamp, averaged over handled incidents only.
-- Deadlines met (%) = handled incidents that arrive within the deadline, divided by ALL incidents. An unhandled incident
-  counts as missed. Arriving exactly on the deadline counts as met (tolerance `deadline_tolerance`).
+- Time unit: seconds. Team arrival = arrival of the last member (work starts then). Response time = team arrival minus
+  incident timestamp, averaged over handled incidents only.
+- Deadlines met (%) = handled incidents whose team arrives within the deadline, divided by ALL incidents. An unhandled
+  incident counts as missed. Arriving exactly on the deadline counts as met (tolerance `deadline_tolerance`).
 - In hard deadline mode "handled late" is zero by construction, and the file says so.
-- All values are estimates under the planner's belief model. They are not predictions of reality: see the sampled-truth tool.
+- Wait for teammates = per member, team arrival minus its own arrival (idle time on scene), summed.
+- Release delay = release time minus incident timestamp, averaged over all incidents (at most `release_step`).
+- Unhandled reasons: `NO_CAPABLE` (the responders together lack a skill), `NO_ROUTE`, `DEADLINE` (hard mode: every team
+  arrives late), `OFF_DUTY` (no team can finish the job inside its shifts that day).
+- All values are estimates under the planner's belief model, not predictions of reality.
 
 ## Configuration
 
@@ -99,7 +118,6 @@ Every parameter lives in `ers/config.py`. Values come from the defaults, then fr
 | `risk_flag_threshold` | `0.2` | validator risk summary: roads with reports above this P(Blocked) are flagged |
 | `validate_after_run` | `true` | run the validator after `run.py` |
 | `output_dir` | `.` | where the output files go |
-| `n_worlds`, `seed`, `sample_traffic` | `1000`, `12345`, `false` | sampled-truth tools only; never used by `run.py` |
 
 Pricing modes: `free_flow` prices every road at distance / speed. `expected_evidence_only` multiplies by the expected
 status multiplier only for roads with reports, and by the expected traffic multiplier only for roads with a traffic
@@ -109,31 +127,36 @@ reports, or from the weather prior for roads without reports.
 
 ## How it works
 
-`run.py` loads the scenario and gives the planner a copy WITHOUT incidents. The event loop then reveals incidents
-only when their timestamp is reached.
+`run.py` loads the scenario and gives the planner a copy WITHOUT incidents. The event loop then asks the incident
+source (a replayed `incidents.csv` or the live generator) for released incidents with `release_until(t)`.
 
 1. Beliefs (built once): P(Status) of every directed road by Bayesian inference, and the traffic belief by filtering.
 2. Costs and exclusion: road time = free-flow time * status multiplier * traffic multiplier; a road is excluded by P(Blocked).
 3. Routing: cheapest route from a responder's position to an incident at an exclusion level.
-4. Decision moments: when an incident appears, and when a responder becomes free while incidents are open. At each
-   moment every open incident gets its eligible options (capability, route, deadline), then the allocation chooses.
-5. Only assignments that have started are frozen and written to `plan.json`; the others are decided again at the next moment.
-6. An incident with no eligible responder at any exclusion level is unhandled, permanently. Responders stay at the
-   incident after serving it and are free again after the handling time.
+4. Decision moments: every `release_step` seconds up to `day_end`, and, while incidents are open, when a responder
+   becomes free or starts a shift. New incidents are released at every moment.
+5. Eligibility: for every open incident, the minimal teams whose skills cover it, with a route at an exclusion level,
+   scheduled so the job fits inside every member's shift, and (hard mode) arriving before the deadline.
+6. Allocation: a CSP chooses one team or WAIT per incident, with no responder in two teams.
+7. Only teams that have started (first member left) are frozen and written to `plan.json`, one entry per member; the
+   others are decided again at the next moment.
+8. An incident with no eligible team at any exclusion level is unhandled, permanently. Responders stay at the
+   incident after serving it and are free again when the work is done (team arrival + handling time).
 
 | Module | Role |
 |---|---|
-| `ers/config.py`, `models.py`, `loading.py` | parameters, data classes, reading scenario folders |
+| `ers/config.py`, `models.py`, `loading.py` | parameters, data classes, reading scenario folders (including shifts) |
+| `ers/shifts.py` | on-duty intervals: on duty, next shift, does a job fit in one shift |
+| `ers/releases.py` | incident sources with `release_until`: CSV replay and the live generator |
 | `ers/status_belief.py` | road status belief (inference by enumeration) |
 | `ers/traffic_belief.py` | traffic belief (forward algorithm) |
 | `ers/belief_model.py` | per-road costs, exclusion and pricing |
 | `ers/routing.py` | uniform cost search with graph search, cached |
-| `ers/eligibility.py` | capability, route and deadline checks with relaxation |
+| `ers/eligibility.py` | minimal covering teams, routes, shift scheduling and deadline checks with relaxation |
 | `ers/allocation.py` | constraint satisfaction problem solved by backtracking search |
 | `ers/planner.py`, `simulation.py`, `pipeline.py` | one decision moment, the event loop, the full pipeline |
 | `ers/plan_io.py`, `stats.py` | `plan.json` and `statistics.txt` |
 | `ers/validator.py` | independent plan validator |
-| `evaluation/` | sampled truth, sensitivity sweeps, report numbers (never imported by the system) |
 
 ## Course algorithms used
 
@@ -142,7 +165,7 @@ only when their timestamp is reached.
 | Route search | uniform cost search with graph search | DFS, BFS, iterative deepening, greedy (not cost optimal); A* (needs a consistent heuristic, no gain at this size) |
 | Road status | inference by enumeration over the Bayes net Weather, Status, Reports | variable elimination (no gain), all sampling methods (approximate), backdoor adjustment |
 | Traffic level | forward algorithm (elapse and observation update) | Viterbi, particle filtering, Kalman filter |
-| Allocation | backtracking search over a CSP; staged solving above the cap | forward checking, MRV, LCV, arc consistency (speed-ups), min-conflicts, tree-structured CSP, cutset conditioning |
+| Allocation | backtracking search over a CSP; staged solving above the cap; skills and shifts are unary constraints, pruned from the domains before search (node consistency) | forward checking, MRV, LCV, arc consistency (speed-ups), min-conflicts, tree-structured CSP, cutset conditioning |
 | Risk evaluation | none in the planner (closed-form product) | expectimax, minimax and the other adversarial methods |
 
 ## Key assumptions
@@ -162,18 +185,15 @@ only when their timestamp is reached.
 - Shifts: a job must fit inside one shift of every member, from its departure until the work is done (no overtime).
   A responder going off duty stays where it last was. Incidents that no team can finish on duty today are unhandled
   with reason `OFF_DUTY`.
-- Priority is strictly lexicographic (Critical first); there are no numeric weights. Exact ties go to the lowest responder id.
-- Incidents are unknown until their timestamp. The planner receives no incident list, and a test deletes later incidents to prove that earlier decisions do not change.
+- Priority is strictly lexicographic (Critical first); there are no numeric weights. With equal response times fewer
+  team members win; exact ties go to the lowest member ids.
+- Incidents are unknown until released. The planner receives no incident list, and a test deletes later incidents to prove that earlier decisions do not change.
 
 ## Tests, validation and evaluation
 
 ```
 pytest                                                   # unit, integration, property and no-future tests
 python -m ers.validator Scenarios/Scenario1 plan.json --stats statistics.txt
-python -m evaluation.sampled_truth Scenarios/Scenario1   # estimate against sampled true road states
-python -m evaluation.sensitivity Scenarios/Scenario1 Scenarios/Scenario3 --worlds 1000
-python -m evaluation.report_numbers Scenarios/Scenario1 Scenarios/Scenario2 Scenarios/Scenario3 --output report_numbers.md
-python -m evaluation.reduced_variants Scenarios/Scenario3   # CSP against greedy on 176 reduced variants
 ```
 
 - The validator recomputes every travel time edge by edge from the road costs and does not call the route search or the
@@ -181,30 +201,31 @@ python -m evaluation.reduced_variants Scenarios/Scenario3   # CSP against greedy
   (passable probability of each path, evidence-based and prior-based roads separately).
 - The tests include hand-derived expected values (each test says how to derive its result), an independent brute-force
   reference for the allocation, a brute-force reference for the forward algorithm, and a truncation test for the
-  no-future-knowledge guarantee. Tests that need the scenarios are skipped if the folder is missing.
-- The sampled-truth tool draws true road states from the posteriors (fixed seed), replays each plan entry, and reports how
-  often the planned routes would really be passable and on time. The report numbers script collects all of this.
+  no-future-knowledge guarantee. They use the Assignment 1 scenarios in `tests/data/`, small hand-made worlds, and one
+  generated day (CSV replay and live generator must give the same plan).
 
 ## Known limitations
 
 - The estimates in `statistics.txt` are not predictions: with the default pricing they overstate reality, because roads
-  without evidence are priced at free flow. The sampled-truth tool quantifies the gap.
-- The sampled truth is drawn from the planner's own beliefs and multipliers, so it is a consistency check, not an independent test.
-- The allocation is optimal for one decision moment only; it knows nothing about future incidents. On the given scenarios
-  it produces the same plans as a greedy baseline.
-- Outcomes can depend on a small margin and an assumed multiplier (for example Scenario 1, incident I7).
+  without evidence are priced at free flow.
+- The allocation is optimal for one decision moment only; it knows nothing about future incidents.
 - A path of a single node (responder already at the incident) is produced; the assignment text does not say whether it is accepted.
 - Staged solving above the cap loses optimality across priority classes.
-- The sampled-truth replay treats plan entries independently: a late arrival does not delay the same responder's next entry.
+- Team scheduling is a simple rule: every member leaves as early as it can, and a member whose shift does not fit moves
+  to its next shift. Members can therefore wait on scene for a teammate.
+- Incidents are seen up to `release_step` seconds late; tight deadlines suffer from a coarse step.
+- An idle responder stays where it finished its last job; there is no repositioning.
 
 ## Repository layout
 
 ```
-run.py            entry point
-ers/              the system
-evaluation/       sampled truth, sensitivity sweeps, report numbers (not used by run.py)
-configs/          example configuration files
-tests/            tests (baselines.py holds the greedy baseline used for comparison)
-requirements.txt  pytest
+run.py                 entry point
+ers/                   the system
+configs/               example configuration files
+city/                  the fixed Assignment 2 city (graph, responders, shifts, road inputs)
+incident_generator.py  supplied incident generator (with demand_process.py; see GENERATOR_README.md)
+tests/                 tests (baselines.py holds the greedy baseline used for comparison)
+tests/data/            the Assignment 1 scenarios used by the tests
+requirements.txt       pytest
 ```
 

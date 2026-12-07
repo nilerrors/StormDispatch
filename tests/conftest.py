@@ -10,7 +10,7 @@ from ers.loading import load_scenario
 from ers.models import RoadCPT, Scenario
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCENARIOS_ROOT = Path(os.environ.get("ERS_SCENARIOS_DIR", REPO_ROOT / "Scenarios")).resolve()   # fixed before any test changes directory
+SCENARIOS_ROOT = Path(os.environ.get("ERS_SCENARIOS_DIR", REPO_ROOT / "tests/data")).resolve()   # fixed before any test changes directory
 
 
 @pytest.fixture(autouse=True)
