@@ -6,10 +6,17 @@ planner. It does NOT use route search, eligibility, allocation, the event loop o
 module: travel times are recomputed edge by edge from the road costs of the plan's own paths.
 
 Codes
-  V01 schema   V02 unknown id   V03 incident twice   V04 capability   V05 empty path or unknown node
+  V01 schema   V02 unknown id   V03 same responder twice on one incident
+  V04 the members of an incident do not cover all its required skills   V05 empty path or unknown node
   V06 hop is no road   V07 path start   V08 path end   V09 start before incident timestamp
-  V10 start before responder is free   V11 road at or above the highest exclusion level
+  V10 start before responder is free (free = team arrival of its previous incident + duration)
+  V11 road at or above the highest exclusion level
   V12 late arrival (hard mode)   V13 statistics.txt disagrees with the recomputation
+
+Teams: the entries that share an incident_id form its team. Work starts when the last member arrives, so the
+incident's arrival is the latest member arrival. Replay is done in two passes: pass 1 checks every entry's path
+and recomputes its arrival (this needs only the responder's position, not its free time); pass 2 then knows every
+team arrival and checks that each responder is free before it leaves (V10).
   W01 node visited twice   W02 relaxed route   W03 late arrival (soft mode)
 All time comparisons use config.deadline_tolerance.
 """
@@ -170,16 +177,13 @@ def check_travel(entry: dict[str, Any], incident: Incident, beliefs: BeliefModel
 
 
 def check_entry(entry: dict[str, Any], responder: Responder, incident: Incident, position: str,
-                free: Optional[float], scenario: Scenario, beliefs: BeliefModel, config: Config,
+                scenario: Scenario, beliefs: BeliefModel, config: Config,
                 report: ValidationReport) -> Optional[float]:
+    """Everything about one entry except the free time (V10, checked in pass 2). Returns its own arrival."""
     tolerance = config.deadline_tolerance
     label = f"{responder.id} to {incident.id}"
-    if incident.capability not in responder.capabilities:
-        report.error("V04", f"{label}: {responder.id} lacks the capability {incident.capability!r}")
     if entry["time"] < incident.timestamp - tolerance:
         report.error("V09", f"{label}: start {entry['time']} is before the incident appears at {incident.timestamp}")
-    if free is not None and entry["time"] < free - tolerance:
-        report.error("V10", f"{label}: start {entry['time']} is before the responder is free at {free:.3f}")
     path = entry["path"]
     unknown_message, hop_message = path_shape_problems(path, scenario)
     if unknown_message:
@@ -200,17 +204,42 @@ def entry_order(item: tuple[int, dict[str, Any]]) -> tuple[float, int]:
     return (item[1]["time"], item[0])
 
 
-def replay_responder(responder: Responder, items: list[tuple[int, dict[str, Any]]], incidents: dict[str, Incident],
-                     scenario: Scenario, beliefs: BeliefModel, config: Config, report: ValidationReport) -> None:
+def replay_paths(responder: Responder, items: list[tuple[int, dict[str, Any]]], incidents: dict[str, Incident],
+                 scenario: Scenario, beliefs: BeliefModel, config: Config, report: ValidationReport) -> None:
+    """Pass 1: check every entry of one responder except its free time; keep the latest arrival per incident."""
     position: str = responder.start_location
-    free: Optional[float] = responder.time_until_available
     for _, entry in sorted(items, key=entry_order):
         incident = incidents[entry["incident_id"]]
-        arrival = check_entry(entry, responder, incident, position, free, scenario, beliefs, config, report)
+        arrival = check_entry(entry, responder, incident, position, scenario, beliefs, config, report)
         if arrival is not None:
-            report.arrivals[incident.id] = arrival
+            report.arrivals[incident.id] = max(report.arrivals.get(incident.id, arrival), arrival)
         position = incident.location
-        free = arrival + incident.duration if arrival is not None else entry["time"]
+
+
+def replay_free_times(responder: Responder, items: list[tuple[int, dict[str, Any]]], incidents: dict[str, Incident],
+                      config: Config, report: ValidationReport) -> None:
+    """Pass 2: a responder may only leave once the work of its previous incident (team arrival + duration) is done."""
+    free: float = responder.time_until_available
+    for _, entry in sorted(items, key=entry_order):
+        incident = incidents[entry["incident_id"]]
+        if entry["time"] < free - config.deadline_tolerance:
+            report.error("V10", f"{responder.id} to {incident.id}: start {entry['time']} is before the responder "
+                                f"is free at {free:.3f}")
+        team_arrival = report.arrivals.get(incident.id)
+        free = team_arrival + incident.duration if team_arrival is not None else entry["time"]
+
+
+def check_team_skills(usable: list[tuple[int, dict[str, Any]]], incidents: dict[str, Incident],
+                      responders: dict[str, Responder], report: ValidationReport) -> None:
+    """V04: the members of each incident together must have every required skill."""
+    skills: dict[str, frozenset[str]] = {}
+    for _, entry in usable:
+        iid = entry["incident_id"]
+        skills[iid] = skills.get(iid, frozenset()) | responders[entry["responder_id"]].capabilities
+    for iid, covered in skills.items():
+        missing = incidents[iid].capabilities - covered
+        if missing:
+            report.error("V04", f"{iid}: the team lacks the capabilities {sorted(missing)}")
 
 
 def usable_entries(plan_json: Any, scenario: Scenario, report: ValidationReport) -> list[tuple[int, dict[str, Any]]]:
@@ -221,7 +250,7 @@ def usable_entries(plan_json: Any, scenario: Scenario, report: ValidationReport)
     responder_ids = {responder.id for responder in scenario.responders}
     incident_ids = {incident.id for incident in scenario.incidents}
     usable: list[tuple[int, dict[str, Any]]] = []
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     for index, entry in enumerate(plan_json):
         problem = schema_problem(entry)
         if problem:
@@ -229,9 +258,10 @@ def usable_entries(plan_json: Any, scenario: Scenario, report: ValidationReport)
         elif entry["responder_id"] not in responder_ids or entry["incident_id"] not in incident_ids:
             report.error("V02", f"entry {index}: unknown responder {entry['responder_id']} or incident {entry['incident_id']}")
         else:
-            if entry["incident_id"] in seen:
-                report.error("V03", f"incident {entry['incident_id']} appears more than once")
-            seen.add(entry["incident_id"])
+            pair = (entry["incident_id"], entry["responder_id"])
+            if pair in seen:
+                report.error("V03", f"{entry['responder_id']} appears more than once on incident {entry['incident_id']}")
+            seen.add(pair)
             usable.append((index, entry))
     return usable
 
@@ -305,7 +335,10 @@ def validate(scenario: Scenario, beliefs: BeliefModel, plan_json: Any, statistic
     for index, entry in usable:
         by_responder.setdefault(entry["responder_id"], []).append((index, entry))
     for responder_id, items in by_responder.items():
-        replay_responder(responders[responder_id], items, incidents, scenario, beliefs, config, report)
+        replay_paths(responders[responder_id], items, incidents, scenario, beliefs, config, report)
+    for responder_id, items in by_responder.items():
+        replay_free_times(responders[responder_id], items, incidents, config, report)
+    check_team_skills(usable, incidents, responders, report)
     recompute_statistics(usable, incidents, config, report)
     if statistics_text is not None:
         compare_statistics(statistics_text, report)

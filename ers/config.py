@@ -45,6 +45,9 @@ class Config:
     objective_order: str = "metric_major"       # or "priority_major" (see ers/allocation.py)
     wait_tiebreak_latest_deadline: bool = True
     compare_decimals: int = 9
+    # Teams (Assignment 2): an incident may need several skills; a team of responders can cover them together
+    allow_teams: bool = True                    # false: only a responder with every required skill is eligible
+    max_team_options: int = 5                   # multi-member teams kept per incident (single responders are always kept)
     # Output and validation (used from step 4 and 5)
     risk_flag_threshold: float = 0.2
     validate_after_run: bool = True
@@ -100,11 +103,13 @@ def validate_config(config: Config) -> None:
     check_positive_map("traffic_multipliers", config.traffic_multipliers, ())
     require(is_integer(config.enumeration_cap) and config.enumeration_cap >= 1, "enumeration_cap must be an integer >= 1")
     require(is_integer(config.compare_decimals) and config.compare_decimals >= 0, "compare_decimals must be an integer >= 0")
+    require(is_integer(config.max_team_options) and config.max_team_options >= 0, "max_team_options must be an integer >= 0")
     require(is_number(config.risk_flag_threshold) and 0 <= config.risk_flag_threshold <= 1, "risk_flag_threshold must be in [0, 1]")
     require(is_integer(config.n_worlds) and config.n_worlds >= 1, "n_worlds must be an integer >= 1")
     require(is_integer(config.seed), "seed must be an integer")
     require(isinstance(config.output_dir, str), "output_dir must be text")
-    for name in ("relax_on_deadline", "wait_tiebreak_latest_deadline", "validate_after_run", "sample_traffic"):
+    for name in ("relax_on_deadline", "wait_tiebreak_latest_deadline", "validate_after_run", "sample_traffic",
+                 "allow_teams"):
         require(isinstance(getattr(config, name), bool), f"{name} must be true or false")
 
 

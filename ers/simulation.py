@@ -4,7 +4,9 @@ Time jumps from event to event. A decision moment happens
   - when an incident becomes known (its timestamp), and
   - when a responder becomes free while incidents are still open.
 Only assignments that have started are frozen. Assignments that start later are decided again
-at the next moment. The incident feed lives only in this module, and the planning scenario
+at the next moment. A team is frozen as a whole as soon as its first member leaves: the other members
+are then committed to their (later) departures, and every member is free again when the work is done,
+which is the last member's arrival plus the incident duration. The incident feed lives only in this module, and the planning scenario
 that is passed in must not contain incidents, so planning code cannot see future incidents.
 """
 from __future__ import annotations
@@ -52,7 +54,7 @@ class Moment:
     """What happened at one decision moment (for tests and debugging)."""
     time: float
     open_ids: tuple[str, ...]
-    chosen: dict[str, tuple[str, float]]    # incident id to (responder id, start)
+    chosen: dict[str, tuple[str, float]]    # incident id to (member ids joined with '+', first start)
     waiting: tuple[str, ...]
     unhandled: dict[str, str]
     responders: tuple[ResponderState, ...]  # the responder states the decision was based on
@@ -85,13 +87,14 @@ def apply_decision(t: float, decision: Decision, records: dict[str, IncidentReco
         records[incident_id].mark_unhandled(t, reason)
     for incident_id, option in decision.chosen.items():
         incident = records[incident_id].incident
-        if option.start <= t:           # start is max(t, free_at), so equality is exact
+        if option.start <= t:           # the first member leaves now: freeze the whole team
             records[incident_id].mark_started(option)
-            result.started.append(StartedAssignment(option.responder_id, incident_id, option.start,
-                                                    option.arrival, option.path, option.level))
-            responders[option.responder_id] = replace(
-                responders[option.responder_id], position=incident.location,
-                free_at=option.arrival + incident.duration)
+            work_done = option.arrival + incident.duration      # work starts when the last member arrives
+            for leg in option.legs:
+                result.started.append(StartedAssignment(leg.responder_id, incident_id, leg.start,
+                                                        leg.arrival, leg.path, leg.level))
+                responders[leg.responder_id] = replace(
+                    responders[leg.responder_id], position=incident.location, free_at=work_done)
         else:
             records[incident_id].mark_provisional(option)
     for incident_id in decision.waiting:
@@ -126,7 +129,7 @@ def run_simulation(incidents: Sequence[Incident], planning_scenario: Scenario, o
             decision = decide(t, open_list, list(responders.values()), oracle, config)
             result.moments.append(Moment(
                 t, tuple(sorted(i.id for i in open_list)),
-                {iid: (opt.responder_id, opt.start) for iid, opt in decision.chosen.items()},
+                {iid: (opt.label, opt.start) for iid, opt in decision.chosen.items()},
                 decision.waiting, dict(decision.unhandled), tuple(responders.values()),
                 decision.mode, decision.visited))
             apply_decision(t, decision, result.records, responders, result)

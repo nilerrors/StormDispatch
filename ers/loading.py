@@ -143,8 +143,11 @@ def make_incident(row: dict[str, str], nodes: dict[str, Node], name: str) -> Inc
     duration = number_of(row, "time_required", name)
     if duration < 0:
         raise ValueError(f"{name}: incident {incident_id} has a negative time_required")
+    required = split_capabilities(text_of(row, "required_capability", name))
+    if not required:
+        raise ValueError(f"{name}: incident {incident_id} has no required capability")
     return Incident(incident_id, location, priority, PRIORITY_RANK[priority],
-                    text_of(row, "required_capability", name), number_of(row, "timestamp", name),
+                    required, number_of(row, "timestamp", name),
                     duration, number_of(row, "deadline", name))
 
 

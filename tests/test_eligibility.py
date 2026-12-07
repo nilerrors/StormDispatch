@@ -4,7 +4,7 @@ from ers.config import Config
 from ers.eligibility import DEADLINE, NO_CAPABLE, NO_ROUTE, build_options
 from ers.models import Incident
 from ers.state import ResponderState
-from tests.builders import LINE, incident_line, make_world, responder_line
+from tests.builders import LINE, make_world
 
 REPORTS_A_TO_B = ["A,B,Rain,Citizen,Blocked", "A,B,Rain,Police,Blocked", "A,B,Rain,Sensor,Congested"]  # P(Blocked) 0.527
 
@@ -14,7 +14,7 @@ def responder(responder_id="R1", position="A", free_at=0.0, capabilities=("X",))
 
 
 def incident(location, deadline, capability="X", timestamp=0.0):
-    return Incident("I1", location, "High", 1, capability, timestamp, 5.0, deadline)
+    return Incident("I1", location, "High", 1, frozenset(capability.split(";")), timestamp, 5.0, deadline)
 
 
 def test_capable_responder_with_time_is_eligible(tmp_path):
@@ -23,7 +23,7 @@ def test_capable_responder_with_time_is_eligible(tmp_path):
     world = make_world(tmp_path, LINE)
     options, reason = build_options(0.0, incident("C", 100), [responder()], world.oracle, world.config)
     assert reason is None and len(options) == 1
-    assert (options[0].start, options[0].arrival, options[0].path) == (0.0, 20.0, ("A", "B", "C"))
+    assert (options[0].start, options[0].arrival, options[0].legs[0].path) == (0.0, 20.0, ("A", "B", "C"))
 
 
 def test_busy_responder_starts_when_it_becomes_free(tmp_path):
@@ -40,7 +40,7 @@ def test_responder_already_at_the_incident(tmp_path):
     # Why: this happens in the real data (Scenario 2, incident I12).
     world = make_world(tmp_path, LINE)
     options, _ = build_options(7.0, incident("A", 100), [responder()], world.oracle, world.config)
-    assert (options[0].path, options[0].start, options[0].arrival) == (("A",), 7.0, 7.0)
+    assert (options[0].legs[0].path, options[0].start, options[0].arrival) == (("A",), 7.0, 7.0)
 
 
 def test_reasons_for_no_option(tmp_path):
@@ -82,7 +82,7 @@ def test_relaxation_on_a_late_route(tmp_path, relax, expected_level, expected_ar
     if expected_level is None:
         assert options == [] and reason == DEADLINE
     else:
-        assert (options[0].level, options[0].arrival, options[0].path) == (expected_level, expected_arrival, ("A", "B", "D"))
+        assert (options[0].level, options[0].arrival, options[0].legs[0].path) == (expected_level, expected_arrival, ("A", "B", "D"))
 
 
 @pytest.mark.parametrize("relax", [True, False])
@@ -109,6 +109,6 @@ def test_scenario1_incident_i4_has_only_r2(scenario1):
     states = list(initial_responder_states(planning).values())
     i4 = next(i for i in scenario1.incidents if i.id == "I4")
     options, reason = build_options(0.0, i4, states, RouteOracle(planning, beliefs), config)
-    assert reason is None and [o.responder_id for o in options] == ["R2"]
+    assert reason is None and [o.label for o in options] == ["R2"]
     assert options[0].arrival == pytest.approx(721 / 15 * 1.00412, abs=1e-3)
 

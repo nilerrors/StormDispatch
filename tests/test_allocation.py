@@ -11,15 +11,17 @@ from tests.baselines import greedy_allocate
 
 
 def inc(incident_id, rank, deadline=100.0, timestamp=0.0):
-    return Incident(incident_id, "B", ["Critical", "High", "Medium", "Low"][rank], rank, "X", timestamp, 5.0, deadline)
+    return Incident(incident_id, "B", ["Critical", "High", "Medium", "Low"][rank], rank, frozenset({"X"}),
+                    timestamp, 5.0, deadline)
 
 
 def opt(responder_id, arrival):
-    return Option(responder_id, 0.0, arrival, ("A", "B"), 0.3)
+    return Option.single(responder_id, 0.0, arrival, ("A", "B"), 0.3)
 
 
 def served(allocation):
-    return {incident_id: option.responder_id for incident_id, option in allocation.chosen.items()}
+    """Incident id to its team label: 'R1' for one responder, 'R1+R2' for a team."""
+    return {incident_id: option.label for incident_id, option in allocation.chosen.items()}
 
 
 def test_canonical_order():
@@ -76,11 +78,12 @@ def test_objective_key_by_hand():
     # By hand: canonical order is C (Critical), G (High, deadline 40), H (High, deadline 50).
     #   C is served with arrival 12, timestamp 2, deadline 11: one miss in class 0, response time 10.
     #   G is served by R2 with arrival 30, timestamp 0, deadline 40: response time 30. H waits (deadline 50).
-    #   waits (0,1,0,0); urgency -50; misses (1,0,0,0); totals (10.0, 30.0, 0.0, 0.0); ids (0,R1), (0,R2), waiting.
+    #   waits (0,1,0,0); urgency -50; misses (1,0,0,0); totals (10.0, 30.0, 0.0, 0.0); 2 responders committed;
+    #   ids (0,R1), (0,R2), waiting.
     incidents = [inc("C", 0, 11.0, 2.0), inc("G", 1, 40.0, 0.0), inc("H", 1, 50.0, 0.0)]
     chosen = {"C": opt("R1", 12.0), "G": opt("R2", 30.0)}
     assert objective_key(chosen, incidents, Config()) == (
-        (0, 1, 0, 0), -50.0, (1, 0, 0, 0), (10.0, 30.0, 0.0, 0.0), ((0, "R1"), (0, "R2"), (1, "")))
+        (0, 1, 0, 0), -50.0, (1, 0, 0, 0), (10.0, 30.0, 0.0, 0.0), 2, ((0, "R1"), (0, "R2"), (1, "")))
 
 
 def test_exact_search_serves_both_where_staged_search_cannot():
@@ -154,12 +157,14 @@ def reference_key(ordered, combo, config):
         misses = sum(1 for i, o in members if o is not None and o.arrival > i.deadline + config.deadline_tolerance)
         total = round(sum(o.arrival - i.timestamp for i, o in members if o is not None), config.compare_decimals)
         per_class.append((len(waiting), urgency, misses, total))
-    ids = tuple((1, "") if o is None else (0, o.responder_id) for o in combo)
+    ids = tuple((1, "") if o is None else (0, o.label) for o in combo)
+    committed = sum(len(o.members) for o in combo if o is not None)
     if config.objective_order == "priority_major":
-        return (tuple(per_class), ids)
+        return (tuple(per_class), committed, ids)
     every_waiting = [i.deadline for i, o in zip(ordered, combo) if o is None]
     urgency = -min(every_waiting) if every_waiting and config.wait_tiebreak_latest_deadline else 0.0
-    return (tuple(c[0] for c in per_class), urgency, tuple(c[2] for c in per_class), tuple(c[3] for c in per_class), ids)
+    return (tuple(c[0] for c in per_class), urgency, tuple(c[2] for c in per_class), tuple(c[3] for c in per_class),
+            committed, ids)
 
 
 def reference_best(incidents, eligible, config):
@@ -168,7 +173,7 @@ def reference_best(incidents, eligible, config):
     choices = [[None] + list(eligible[i.id]) for i in ordered]
     best, consistent = None, 0
     for combo in itertools.product(*choices):
-        used = [o.responder_id for o in combo if o is not None]
+        used = [member for o in combo if o is not None for member in o.members]
         if len(used) != len(set(used)):
             continue
         consistent += 1
@@ -204,13 +209,13 @@ def test_every_wait_is_forced_by_shortage(order):
     for _ in range(300):
         incidents, eligible = random_instance(rng)
         chosen = allocate(incidents, eligible, Config(objective_order=order)).chosen
-        holder = {option.responder_id: next(i for i in incidents if i.id == incident_id)
-                  for incident_id, option in chosen.items()}
+        holder = {member: next(i for i in incidents if i.id == incident_id)
+                  for incident_id, option in chosen.items() for member in option.members}
         for incident in incidents:
             if incident.id in chosen:
                 continue
             for option in eligible[incident.id]:
-                assert option.responder_id in holder and holder[option.responder_id].rank <= incident.rank
+                assert any(m in holder and holder[m].rank <= incident.rank for m in option.members)
 
 
 def test_staged_search_is_valid_and_exact_for_the_top_class():
@@ -220,7 +225,7 @@ def test_staged_search_is_valid_and_exact_for_the_top_class():
     for _ in range(200):
         incidents, eligible = random_instance(rng)
         staged = allocate(incidents, eligible, Config(allocation_mode="staged_only"))
-        responders = [o.responder_id for o in staged.chosen.values()]
+        responders = [member for o in staged.chosen.values() for member in o.members]
         assert len(responders) == len(set(responders))
         assert all(o in eligible[i] for i, o in staged.chosen.items())
         critical = [i for i in incidents if i.rank == 0]
@@ -258,5 +263,5 @@ def test_objective_key_by_hand_priority_major():
     chosen = {"C": opt("R1", 12.0), "G": opt("R2", 30.0)}
     key = objective_key(chosen, incidents, Config(objective_order="priority_major"))
     assert key == (((0, 0.0, 1, 10.0), (1, -50.0, 0, 30.0), (0, 0.0, 0, 0.0), (0, 0.0, 0, 0.0)),
-                   ((0, "R1"), (0, "R2"), (1, "")))
+                   2, ((0, "R1"), (0, "R2"), (1, "")))
 

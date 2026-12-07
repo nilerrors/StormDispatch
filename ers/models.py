@@ -54,7 +54,7 @@ class Incident:
     location: str
     priority: str
     rank: int                       # 0 = Critical ... 3 = Low
-    capability: str
+    capabilities: frozenset[str]    # every skill that must be on scene (split on ';')
     timestamp: float
     duration: float                 # handling time after arrival
     deadline: float                 # absolute latest arrival time

@@ -101,9 +101,13 @@ from dataclasses import dataclass  # noqa: E402
 from ers.belief_model import BeliefModel  # noqa: E402
 from ers.config import Config  # noqa: E402
 from ers.loading import load_scenario  # noqa: E402
-from ers.models import Scenario  # noqa: E402
+from ers.models import Incident, Scenario  # noqa: E402
 from ers.routing import RouteOracle  # noqa: E402
 from ers.simulation import SimulationResult, run_simulation  # noqa: E402
+from ers.state import Leg, Option  # noqa: E402
+
+PRIORITIES = ("Critical", "High", "Medium", "Low")
+
 
 # A line A - B - C. Each road is 300 m at 30 m/s = 10 s, in both directions: A to B 10 s, A to C 20 s.
 LINE: list[Road] = [("A", "B", 300, 30), ("B", "A", 300, 30), ("B", "C", 300, 30), ("C", "B", 300, 30)]
@@ -116,6 +120,7 @@ def responder_line(responder_id: str, node: str, capabilities: str = "X", availa
 
 def incident_line(incident_id: str, node: str, priority: str = "High", capability: str = "X",
                   timestamp: float = 0, deadline: float = 100, duration: float = 5) -> str:
+    """capability may hold several skills separated by ';', for example "X;Y"."""
     return f"{incident_id},{node},{priority},{capability},{timestamp},{deadline},{duration}"
 
 
@@ -134,6 +139,23 @@ def make_world(folder: Path, roads: Sequence[Road], *, config: Optional[Config] 
     planning = scenario.without_incidents()
     beliefs = BeliefModel(planning, config)
     return World(scenario, planning, beliefs, RouteOracle(planning, beliefs), config)
+
+
+def make_incident(incident_id: str = "I1", location: str = "B", rank: int = 1, skills: str = "X",
+                  timestamp: float = 0.0, duration: float = 5.0, deadline: float = 100.0) -> Incident:
+    """An Incident object without a scenario folder. skills is ';'-separated, like the CSV column."""
+    return Incident(incident_id, location, PRIORITIES[rank], rank, frozenset(skills.split(";")),
+                    timestamp, duration, deadline)
+
+
+def leg(responder_id: str, arrival: float, start: float = 0.0, path: tuple[str, ...] = ("A", "B"),
+        level: float = 0.3) -> Leg:
+    return Leg(responder_id, start, arrival, path, level)
+
+
+def team(*legs: Leg) -> Option:
+    """An Option from legs, sorted by responder id like ers.eligibility builds them."""
+    return Option(tuple(sorted(legs, key=lambda item: item.responder_id)))
 
 
 def simulate(world: World, incidents: Optional[Sequence[Any]] = None) -> SimulationResult:

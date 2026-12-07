@@ -3,11 +3,14 @@
 Definitions
   handled                 incidents that appear in the plan
   unhandled               incidents - handled
-  response time           arrival - incident timestamp, averaged over handled incidents only
-  deadlines met (%)       handled incidents with arrival <= deadline (plus tolerance), over ALL incidents,
+  team arrival            the latest arrival of the incident's members: the moment work starts
+  response time           team arrival - incident timestamp, averaged over handled incidents only
+  deadlines met (%)       handled incidents with team arrival <= deadline (plus tolerance), over ALL incidents,
                           so an unhandled incident counts as missed
-  handled late            handled incidents that arrive after their deadline
-  relaxed routes          assignments whose path uses a road with P(Blocked) at least the base level
+  handled late            handled incidents whose team arrives after their deadline
+  relaxed routes          assignments (plan entries) whose path uses a road with P(Blocked) at least the base level
+  served by a team        handled incidents with more than one member
+  wait for teammates      per member: team arrival - own arrival, summed over all plan entries (idle time on scene)
 """
 from __future__ import annotations
 
@@ -33,6 +36,24 @@ class Statistics:
     deadlines_met_percent: float
     relaxed_assignments: int
     unhandled_by_reason: dict[str, int]
+    team_incidents: int = 0                     # handled incidents with more than one member
+    largest_team: int = 0
+    teammate_wait_total: float = 0.0            # seconds members spend on scene waiting for the last member
+
+
+def team_arrivals(started: Sequence[StartedAssignment]) -> dict[str, float]:
+    """Incident id to its team arrival: the latest arrival of its members."""
+    arrivals: dict[str, float] = {}
+    for a in started:
+        arrivals[a.incident_id] = max(arrivals.get(a.incident_id, a.arrival), a.arrival)
+    return arrivals
+
+
+def team_sizes(started: Sequence[StartedAssignment]) -> dict[str, int]:
+    sizes: dict[str, int] = {}
+    for a in started:
+        sizes[a.incident_id] = sizes.get(a.incident_id, 0) + 1
+    return sizes
 
 
 def uses_relaxed_road(path: Sequence[str], beliefs: BeliefModel, config: Config) -> bool:
@@ -43,10 +64,12 @@ def uses_relaxed_road(path: Sequence[str], beliefs: BeliefModel, config: Config)
 def compute_statistics(started: Sequence[StartedAssignment], records: dict[str, IncidentRecord],
                        beliefs: BeliefModel, config: Config) -> Statistics:
     total = len(records)
-    handled = len(started)
-    response_times = [a.arrival - records[a.incident_id].incident.timestamp for a in started]
-    met = sum(1 for a in started
-              if meets_deadline(a.arrival, records[a.incident_id].incident.deadline, config.deadline_tolerance))
+    arrivals = team_arrivals(started)
+    sizes = team_sizes(started)
+    handled = len(arrivals)
+    response_times = [arrival - records[iid].incident.timestamp for iid, arrival in arrivals.items()]
+    met = sum(1 for iid, arrival in arrivals.items()
+              if meets_deadline(arrival, records[iid].incident.deadline, config.deadline_tolerance))
     reasons: dict[str, int] = {}
     for record in records.values():
         if record.unhandled_reason is not None:
@@ -62,6 +85,9 @@ def compute_statistics(started: Sequence[StartedAssignment], records: dict[str, 
         deadlines_met_percent=(100.0 * met / total) if total else 100.0,
         relaxed_assignments=sum(1 for a in started if uses_relaxed_road(a.path, beliefs, config)),
         unhandled_by_reason=reasons,
+        team_incidents=sum(1 for size in sizes.values() if size > 1),
+        largest_team=max(sizes.values(), default=0),
+        teammate_wait_total=sum(arrivals[a.incident_id] - a.arrival for a in started),
     )
 
 
@@ -74,7 +100,8 @@ def parameter_text(config: Config) -> str:
             f"pricing_mode={config.pricing_mode}, relax_on_deadline={str(config.relax_on_deadline).lower()}, "
             f"threshold_levels={levels}, status_multipliers={status}, traffic_multipliers={traffic}, "
             f"objective_order={config.objective_order}, "
-            f"wait_tiebreak_latest_deadline={str(config.wait_tiebreak_latest_deadline).lower()}")
+            f"wait_tiebreak_latest_deadline={str(config.wait_tiebreak_latest_deadline).lower()}, "
+            f"allow_teams={str(config.allow_teams).lower()}, max_team_options={config.max_team_options}")
 
 
 def format_statistics(stats: Statistics, config: Config) -> str:
@@ -96,6 +123,8 @@ def format_statistics(stats: Statistics, config: Config) -> str:
         f"* Assignments on relaxed routes: {stats.relaxed_assignments} "
         f"(a road with P(Blocked) at least {config.threshold_levels[0]} is used)",
     ]
+    lines.append(f"* Incidents served by a team: {stats.team_incidents} (largest team: {stats.largest_team})")
+    lines.append(f"* Total wait for teammates on scene: {stats.teammate_wait_total:.1f} s")
     if stats.unhandled_by_reason:
         reasons = ", ".join(f"{name}: {count}" for name, count in sorted(stats.unhandled_by_reason.items()))
         lines.append(f"* Unhandled reasons: {reasons}")

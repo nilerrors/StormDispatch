@@ -1,4 +1,9 @@
-"""plan.json: writing the plan and reading it back as plain JSON."""
+"""plan.json: writing the plan and reading it back as plain JSON.
+
+One entry per responder per incident. An incident served by a team has one entry per member, all with the
+same incident_id, each with that member's own path and departure time. The format is unchanged from
+Assignment 1; the team of an incident is simply the set of entries that share its incident_id.
+"""
 from __future__ import annotations
 
 import json

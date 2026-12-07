@@ -3,8 +3,8 @@ import pytest
 from ers.models import Incident
 from ers.state import IncidentRecord, IncidentState, Option
 
-INCIDENT = Incident("I1", "B", "High", 1, "X", 0.0, 5.0, 100.0)
-OPTION = Option("R1", 0.0, 10.0, ("A", "B"), 0.3)
+INCIDENT = Incident("I1", "B", "High", 1, frozenset({"X"}), 0.0, 5.0, 100.0)
+OPTION = Option.single("R1", 0.0, 10.0, ("A", "B"), 0.3)
 
 
 def test_new_record_is_pending():

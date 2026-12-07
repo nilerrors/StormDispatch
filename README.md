@@ -65,7 +65,8 @@ parameters the estimates depend on. Definitions:
 Every parameter lives in `ers/config.py`. Values come from the defaults, then from a JSON file (`--config`), then from
 `--set` overrides (later wins). Invalid values stop the run with a message. Examples are in `configs/`:
 `default.json` (all defaults), `soft_deadlines.json`, `no_traffic_effect.json`, `no_relaxation_on_late_routes.json`,
-`priority_major.json`, `pricing_free_flow.json` and `pricing_expected_all.json`.
+`priority_major.json`, `pricing_free_flow.json`, `pricing_expected_all.json` and `single_responder_only.json`
+(no teams: the single-responder baseline for multi-skill incidents).
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -82,6 +83,8 @@ Every parameter lives in `ers/config.py`. Values come from the defaults, then fr
 | `objective_order` | `metric_major` | `metric_major`: waits of all classes first. `priority_major`: class by class, Critical first |
 | `wait_tiebreak_latest_deadline` | `true` | among equal waits, the incidents with the latest deadlines wait |
 | `compare_decimals` | `9` | rounding of response time totals before they are compared |
+| `allow_teams` | `true` | an incident may be served by a team whose skills together cover it. `false`: only a responder with every required skill |
+| `max_team_options` | `5` | multi-member teams kept per incident after ranking (single responders are always kept) |
 | `risk_flag_threshold` | `0.2` | validator risk summary: roads with reports above this P(Blocked) are flagged |
 | `validate_after_run` | `true` | run the validator after `run.py` |
 | `output_dir` | `.` | where the output files go |

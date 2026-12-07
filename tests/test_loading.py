@@ -48,7 +48,7 @@ def test_scenario1_details(scenario1):
     incidents = {incident.id: incident for incident in scenario1.incidents}
     i4 = incidents["I4"]
     assert (i4.priority, i4.rank, i4.location, i4.timestamp, i4.deadline, i4.duration) == ("Critical", 0, "N2", 0.0, 60.0, 10.0)
-    assert i4.capability in responders["R2"].capabilities and i4.capability not in responders["R3"].capabilities
+    assert i4.capabilities <= responders["R2"].capabilities and not i4.capabilities <= responders["R3"].capabilities
     assert scenario1.roads[("N1", "N2")].distance == 775.0 and scenario1.roads[("N1", "N2")].speed == 15.0
     reports = scenario1.reports[("N1", "N2")]
     assert reports.weather == "Rain"

@@ -10,14 +10,14 @@ from ers.state import Option
 
 
 def greedy_allocate(incidents: Sequence[Incident], eligible: dict[str, list[Option]], config: Config) -> Allocation:
-    """Serve incidents in canonical order, each taking the unused eligible responder that arrives first."""
+    """Serve incidents in canonical order, each taking the eligible team without used members that arrives first."""
     chosen: dict[str, Option] = {}
     used: set[str] = set()
     for incident in canonical_order(incidents):
-        free_options = [o for o in eligible.get(incident.id, []) if o.responder_id not in used]
+        free_options = [o for o in eligible.get(incident.id, []) if not o.members & used]
         if free_options:
             best = min(free_options, key=option_key)
             chosen[incident.id] = best
-            used.add(best.responder_id)
+            used |= best.members
     return Allocation(chosen, "greedy", 0)
 

@@ -1,18 +1,22 @@
 """Choosing which responder serves which incident: a constraint satisfaction problem (CSP).
 
 Variables   one per eligible incident
-Domain      the incident's eligible options (a responder with a start, arrival and path) plus WAIT
-Constraint  no responder is used by two incidents at the same decision moment (WAIT is exempt)
+Domain      the incident's eligible options (a team of one or more responders, each with a start, arrival and
+            path; see ers/eligibility.py) plus WAIT
+Constraint  no responder is a member of two teams at the same decision moment (WAIT is exempt)
 Objective   a lexicographic order over complete assignments, compared left to right.
+            Response time of a team = last member arrival - incident timestamp (work starts when all are there).
             config.objective_order = "metric_major" (default):
               1. waiting incidents per priority class (Critical first): fewer is better
               2. urgency: among equal waits, the waiting incidents should have the latest deadlines
                  (only if config.wait_tiebreak_latest_deadline)
               3. missed deadlines per class (always zero in hard mode)
-              4. total response time per class (arrival - incident timestamp), rounded
-              5. responder ids in canonical incident order (lowest wins an exact tie)
+              4. total response time per class (team arrival - incident timestamp), rounded
+              5. responders committed: the total number of team members (fewer keeps more responders free)
+              6. member ids in canonical incident order (lowest wins an exact tie)
             config.objective_order = "priority_major": the same four numbers, but class by class:
-              Critical (waits, urgency, misses, total time), then High (...), then Medium, then Low, then the ids.
+              Critical (waits, urgency, misses, total time), then High (...), then Medium, then Low,
+              then the responders committed, then the ids.
               A Critical incident is then never delayed to spare a lower class a wait.
 
 Solving: backtracking search that tries every consistent complete assignment and keeps the best one.
@@ -52,14 +56,15 @@ def canonical_order(incidents: Sequence[Incident]) -> list[Incident]:
     """Priority first (Critical first), then earliest deadline, then id."""
     return sorted(incidents, key=canonical_key)
 
-
-def option_key(option: Option) -> tuple[float, str]:
-    """Order in which options are tried: earliest arrival, then lowest responder id."""
-    return (option.arrival, option.responder_id)
+def option_key(option: Option) -> tuple[float, int, str]:
+    """Order in which options are tried: earliest team arrival, then fewer members, then lowest member ids."""
+    return (option.arrival, option.size, option.label)
 
 
 def class_values(chosen: dict[str, Option], incidents: Sequence[Incident], config: Config) -> tuple:
-    """Per priority class: waits, deadlines of the waiting incidents, misses, total response time. Plus the ids slots."""
+    """Per priority class: waits, deadlines of the waiting incidents, misses, total response time.
+    Plus the number of responders committed and the ids slots."""
+    committed = 0
     waits = [0] * NUMBER_OF_CLASSES
     waiting_deadlines: list[list[float]] = [[] for _ in range(NUMBER_OF_CLASSES)]
     misses = [0] * NUMBER_OF_CLASSES
@@ -75,8 +80,9 @@ def class_values(chosen: dict[str, Option], incidents: Sequence[Incident], confi
         if not meets_deadline(option.arrival, incident.deadline, config.deadline_tolerance):
             misses[incident.rank] += 1
         totals[incident.rank] += option.arrival - incident.timestamp
-        ids.append((0, option.responder_id))
-    return waits, waiting_deadlines, misses, totals, ids
+        committed += option.size
+        ids.append((0, option.label))
+    return waits, waiting_deadlines, misses, totals, committed, ids
 
 
 def urgency_of(waiting_deadlines: Sequence[float], config: Config) -> float:
@@ -91,14 +97,15 @@ def objective_key(chosen: dict[str, Option], incidents: Sequence[Incident], conf
 
     incidents must be in canonical order.
     """
-    waits, waiting_deadlines, misses, totals, ids = class_values(chosen, incidents, config)
+    waits, waiting_deadlines, misses, totals, committed, ids = class_values(chosen, incidents, config)
     rounded = [round(total, config.compare_decimals) for total in totals]
     if config.objective_order == "priority_major":
         classes = tuple((waits[r], urgency_of(waiting_deadlines[r], config), misses[r], rounded[r])
                         for r in range(NUMBER_OF_CLASSES))
-        return (classes, tuple(ids))
+        return (classes, committed, tuple(ids))
     every_waiting_deadline = [deadline for deadlines in waiting_deadlines for deadline in deadlines]
-    return (tuple(waits), urgency_of(every_waiting_deadline, config), tuple(misses), tuple(rounded), tuple(ids))
+    return (tuple(waits), urgency_of(every_waiting_deadline, config), tuple(misses), tuple(rounded),
+            committed, tuple(ids))
 
 
 class Enumeration:
@@ -125,12 +132,12 @@ class Enumeration:
             return
         incident = self.incidents[index]
         for option in self.options[incident.id]:
-            if option.responder_id in used:
+            if option.members & used:       # a member is already in another team
                 continue
             chosen[incident.id] = option
-            used.add(option.responder_id)
+            used |= option.members
             self.extend(index + 1, chosen, used)
-            used.remove(option.responder_id)
+            used -= option.members
             del chosen[incident.id]
         self.extend(index + 1, chosen, used)   # WAIT
 
@@ -168,14 +175,15 @@ def solve_staged(incidents: Sequence[Incident], eligible: dict[str, list[Option]
     for rank in range(NUMBER_OF_CLASSES):
         group = [incident for incident in ordered if incident.rank == rank]
         while group:
-            available = {i.id: [o for o in eligible.get(i.id, []) if o.responder_id not in used] for i in group}
+            available = {i.id: [o for o in eligible.get(i.id, []) if not o.members & used] for i in group}
             size = next_chunk_size([len(available[i.id]) for i in group], config.enumeration_cap)
             chunk, group = group[:size], group[size:]
             enumeration = Enumeration(chunk, available, config, cap=None if size == 1 else config.enumeration_cap)
             result = enumeration.run()
             visited += enumeration.visited
             chosen.update(result)
-            used.update(option.responder_id for option in result.values())
+            for option in result.values():
+                used |= option.members
     return Allocation(chosen, "staged", visited)
 
 

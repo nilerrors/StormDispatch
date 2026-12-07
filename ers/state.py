@@ -45,13 +45,63 @@ class ResponderState:
 
 
 @dataclass(frozen=True)
-class Option:
-    """One way to serve an incident: this responder, leaving at start, arriving at arrival."""
+class Leg:
+    """One team member's trip: this responder, leaving at start, arriving at arrival."""
     responder_id: str
     start: float
     arrival: float
     path: tuple[str, ...]
     level: float            # the exclusion level the route was found at
+
+    
+@dataclass(frozen=True)
+class Option:
+    """One way to serve an incident: a team of one or more responders that together cover every required skill.
+
+    Work starts when the last member arrives, so the team's arrival is the latest member arrival.
+    """
+    legs: tuple[Leg, ...]   # sorted by responder id
+
+    @classmethod
+    def single(cls, responder_id: str, start: float, arrival: float, path: tuple[str, ...], level: float) -> "Option":
+        return cls((Leg(responder_id, start, arrival, path, level),))
+
+    @property
+    def members(self) -> frozenset[str]:
+        return frozenset(leg.responder_id for leg in self.legs)
+
+    @property
+    def responder_ids(self) -> tuple[str, ...]:
+        return tuple(leg.responder_id for leg in self.legs)
+
+    @property
+    def label(self) -> str:
+        """The member ids joined with '+': 'R1' for a single responder, 'R1+R4' for a team."""
+        return "+".join(self.responder_ids)
+
+    @property
+    def size(self) -> int:
+        return len(self.legs)
+
+    @property
+    def start(self) -> float:
+        """First departure: the moment the team is frozen."""
+        return min(leg.start for leg in self.legs)
+
+    @property
+    def arrival(self) -> float:
+        """Last member arrival: the moment the work starts."""
+        return max(leg.arrival for leg in self.legs)
+
+    @property
+    def level(self) -> float:
+        """The exclusion level the routes were found at (all legs of one option share it)."""
+        return max(leg.level for leg in self.legs)
+
+    @property
+    def travel(self) -> float:
+        """Total driving time of all members."""
+        return sum(leg.arrival - leg.start for leg in self.legs)
 
 
 @dataclass(frozen=True)

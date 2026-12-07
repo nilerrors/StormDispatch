@@ -23,6 +23,8 @@
   "objective_order": "metric_major",
   "wait_tiebreak_latest_deadline": true,
   "compare_decimals": 9,
+  "allow_teams": true,
+  "max_team_options": 5,
   "risk_flag_threshold": 0.2,
   "validate_after_run": true,
   "output_dir": ".",
