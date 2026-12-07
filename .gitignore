@@ -1,0 +1,10 @@
+# project specific
+**/Scenarios/**
+**/Scenarios.zip
+
+# python specific
+**/venv/**
+**/__pycache__/**
+
+./plan.json
+./statistic.txt

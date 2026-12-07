@@ -1,0 +1,7 @@
+{
+  "traffic_multipliers": {
+    "Low": 1.0,
+    "Medium": 1.0,
+    "High": 1.0
+  }
+}

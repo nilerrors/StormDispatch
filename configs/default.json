@@ -1,0 +1,32 @@
+{
+  "deadline_mode": "hard",
+  "deadline_tolerance": 1e-09,
+  "threshold_levels": [
+    0.3,
+    0.6,
+    0.9
+  ],
+  "relax_on_deadline": true,
+  "pricing_mode": "expected_evidence_only",
+  "status_multipliers": {
+    "Open": 1.0,
+    "Congested": 1.5
+  },
+  "traffic_multipliers": {
+    "Low": 1.0,
+    "Medium": 1.1,
+    "High": 1.25
+  },
+  "unreported_weather_mode": "prior",
+  "enumeration_cap": 1000000,
+  "allocation_mode": "auto",
+  "objective_order": "metric_major",
+  "wait_tiebreak_latest_deadline": true,
+  "compare_decimals": 9,
+  "risk_flag_threshold": 0.2,
+  "validate_after_run": true,
+  "output_dir": ".",
+  "n_worlds": 1000,
+  "seed": 12345,
+  "sample_traffic": false
+}
