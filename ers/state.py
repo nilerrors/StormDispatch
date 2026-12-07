@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from ers.models import Incident
+from ers.shifts import ALWAYS_ON_DUTY, Shifts
 
 
 class IncidentState(enum.Enum):
@@ -41,7 +42,8 @@ class ResponderState:
     id: str
     capabilities: frozenset[str]
     position: str
-    free_at: float
+    free_at: float                  # not busy from this moment (being free is not the same as being on duty)
+    shifts: Shifts = ALWAYS_ON_DUTY # on-duty intervals [start, end); see ers/shifts.py
 
 
 @dataclass(frozen=True)

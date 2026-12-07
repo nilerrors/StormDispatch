@@ -25,7 +25,9 @@ python run.py Scenarios/Scenario1
 ```
 
 A scenario folder contains `city_graph.json`, `responders.csv`, `incidents.csv`, `road_reports.csv`,
-`observed_traffic.csv`, `road_probabilities.json` and `traffic_probabilities.json`. Running `run.py` writes
+`observed_traffic.csv`, `road_probabilities.json` and `traffic_probabilities.json`, and optionally `shifts.csv`
+(`responder_id,shift_start,shift_end`, on-duty intervals [start, end) in seconds; without it every responder is
+always on duty). Running `run.py` writes
 `plan.json` and `statistics.txt` (to the current folder, or to `--output-dir`), prints the statistics, and then
 checks the plan with an independent validator.
 
@@ -140,7 +142,12 @@ only when their timestamp is reached.
 - Reports are independent given the true status; roads are independent of each other; the weather of a road is the weather in its reports.
 - Roads without reports use the weather prior (P(Blocked) = 0.135 with the given tables) for exclusion but are priced at free flow in the default pricing mode.
 - The traffic multipliers are assumptions of this project, not given data. The traffic belief is the filtered belief after the last observation and does not evolve during a run.
-- One responder per incident, one incident at a time per responder. A responder that is busy can be assigned in advance and starts when it becomes free.
+- An incident may need several skills. It is served by a minimal team whose skills together cover it; work starts when
+  the last member arrives and every member is free at team arrival + duration. One incident at a time per responder.
+  A responder that is busy or off duty can be assigned in advance and starts when it is free and on duty.
+- Shifts: a job must fit inside one shift of every member, from its departure until the work is done (no overtime).
+  A responder going off duty stays where it last was. Incidents that no team can finish on duty today are unhandled
+  with reason `OFF_DUTY`.
 - Priority is strictly lexicographic (Critical first); there are no numeric weights. Exact ties go to the lowest responder id.
 - Incidents are unknown until their timestamp. The planner receives no incident list, and a test deletes later incidents to prove that earlier decisions do not change.
 
@@ -156,7 +163,7 @@ python -m evaluation.reduced_variants Scenarios/Scenario3   # CSP against greedy
 ```
 
 - The validator recomputes every travel time edge by edge from the road costs and does not call the route search or the
-  allocation. It checks the plan structure, capabilities, timing, roads and the statistics file, and reports a risk summary
+  allocation. It checks the plan structure, team skills, timing, shifts, roads and the statistics file, and reports a risk summary
   (passable probability of each path, evidence-based and prior-based roads separately).
 - The tests include hand-derived expected values (each test says how to derive its result), an independent brute-force
   reference for the allocation, a brute-force reference for the forward algorithm, and a truncation test for the

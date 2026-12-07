@@ -10,6 +10,10 @@ Ranking teams are sorted by (team arrival, number of members, total driving time
         the allocation prefers. All single-responder teams are kept (as in Assignment 1); of the multi-member
         teams only the best config.max_team_options are kept, so the allocation domains stay small.
         With config.allow_teams false only single-responder teams are built.
+Shifts  a job must fit inside one shift of every member, from the member's departure until the work is done
+        (team arrival + duration); see ers/shifts.py. A member leaves at the earliest moment it is free AND on
+        duty. If the job does not fit, the failing members move to their next shift start and the team is
+        scheduled again, until it fits or a member has no shift left that day (then the team is dropped).
 Deadline in hard mode a team is eligible only if its team arrival is within the deadline.
 
 Relaxation: the exclusion levels are tried in order. The incident uses the smallest level at which at least one
@@ -24,11 +28,13 @@ from typing import Optional, Sequence
 from ers.config import Config
 from ers.models import Incident, meets_deadline
 from ers.routing import RouteOracle
+from ers.shifts import Shifts, fits_in_shift, next_on_duty, next_shift_start
 from ers.state import Leg, Option, ResponderState
 
 NO_CAPABLE = "NO_CAPABLE"   # the responders together (or, without teams, no single responder) cover the skills
 NO_ROUTE = "NO_ROUTE"       # a covering team exists, but no complete team has routes even at the highest level
 DEADLINE = "DEADLINE"       # complete teams have routes, but every team arrives after the deadline (hard mode only)
+OFF_DUTY = "OFF_DUTY"       # complete teams have routes, but no team fits the job inside its members' shifts today
 
 
 def team_key(option: Option) -> tuple[float, int, float, tuple[str, ...]]:
@@ -64,43 +70,62 @@ def minimal_covers(need: frozenset[str], legs: Sequence[Leg], skills: dict[str, 
     return teams
 
 
+def schedule_team(team: Option, duration: float, shifts: dict[str, Shifts], tolerance: float) -> Optional[Option]:
+    """Departure times so the whole job fits inside one shift of every member, or None if it cannot today.
+
+    Every leg starts at the earliest moment its member is free and on duty. While some member's shift does not
+    cover [its departure, team arrival + duration], that member moves to its next shift start. Starts only grow
+    and a day has finitely many shifts, so this ends.
+    """
+    travel = {leg.responder_id: leg.arrival - leg.start for leg in team.legs}
+    starts: dict[str, float] = {}
+    for leg in team.legs:
+        start = next_on_duty(shifts[leg.responder_id], leg.start)
+        if start is None:
+            return None
+        starts[leg.responder_id] = start
+    while True:
+        done = max(starts[rid] + travel[rid] for rid in starts) + duration
+        failing = [rid for rid in starts if not fits_in_shift(shifts[rid], starts[rid], done, tolerance)]
+        if not failing:
+            return Option(tuple(Leg(leg.responder_id, starts[leg.responder_id],
+                                    starts[leg.responder_id] + travel[leg.responder_id], leg.path, leg.level)
+                                for leg in team.legs))
+        for rid in failing:
+            later = next_shift_start(shifts[rid], starts[rid])
+            if later is None:
+                return None
+            starts[rid] = later
+
+
 def options_at_level(t: float, incident: Incident, useful: Sequence[ResponderState], level: float,
-                     oracle: RouteOracle, config: Config) -> tuple[list[Option], bool]:
-    """Eligible teams at one level, and whether any complete team had routes at that level."""
+                     oracle: RouteOracle, config: Config) -> tuple[list[Option], Optional[str]]:
+    """Eligible teams at one level, and how far the teams got when there are none:
+    None (no complete team has routes), OFF_DUTY (routes, but no team fits in its shifts) or DEADLINE."""
     legs: list[Leg] = []
     for responder in useful:
         route = oracle.route(responder.position, incident.location, level)
         if route is None:
             continue
-        start = max(t, responder.free_at)
+        start = max(t, responder.free_at)       # free; schedule_team then moves it to when it is on duty
         legs.append(Leg(responder.id, start, start + route.time, route.path, level))
     skills = {responder.id: responder.capabilities for responder in useful}
+    shifts = {responder.id: responder.shifts for responder in useful}
     teams = minimal_covers(incident.capabilities, legs, skills)
-    route_found = bool(teams)
+    if not teams:
+        return [], None
+    scheduled = [schedule_team(o, incident.duration, shifts, config.deadline_tolerance) for o in teams]
+    teams = [o for o in scheduled if o is not None]
+    if not teams:
+        return [], OFF_DUTY
     if config.deadline_mode == "hard":
         teams = [o for o in teams if meets_deadline(o.arrival, incident.deadline, config.deadline_tolerance)]
+        if not teams:
+            return [], DEADLINE
     teams.sort(key=team_key)
     singles = [o for o in teams if o.size == 1]
     groups = [o for o in teams if o.size > 1][:config.max_team_options]
-    return sorted(singles + groups, key=team_key), route_found
-
-
-def build_teams(incident, legs, caps, max_options):
-    need = incident.capabilities
-    useful = [leg for leg in legs if caps[leg.responder_id] & need]
-    teams = []
-    for size in range(1, len(need) + 1):
-        for combo in combinations(useful, size):
-            skill_sets = [caps[leg.responder_id] for leg in combo]
-            if not need <= frozenset().union(*skill_sets):
-                continue
-            # minimal: no member can be dropped and still cover everything
-            if any(need <= frozenset().union(*(skill_sets[:i] + skill_sets[i + 1:]))
-                   for i in range(size)):
-                continue
-            teams.append(Option(tuple(sorted(combo, key=lambda leg: leg.responder_id))))
-    teams.sort(key=lambda o: (o.arrival, len(o.legs), sum(l.arrival - l.start for l in o.legs)))
-    return teams[:max_options]
+    return sorted(singles + groups, key=team_key), None
 
 
 def build_options(t: float, incident: Incident, responders: Sequence[ResponderState], oracle: RouteOracle,
@@ -109,13 +134,16 @@ def build_options(t: float, incident: Incident, responders: Sequence[ResponderSt
     useful = useful_responders(incident, responders, config)
     if not useful or not can_be_covered(incident, useful):
         return [], NO_CAPABLE
-    any_route = False
+    seen: set[str] = set()     # how far teams got at the levels tried
     for level in config.threshold_levels:
-        options, route_found = options_at_level(t, incident, useful, level, oracle, config)
-        any_route = any_route or route_found
+        options, failure = options_at_level(t, incident, useful, level, oracle, config)
         if options:
             return options, None
-        if route_found and not config.relax_on_deadline:
-            break
-    return [], (DEADLINE if any_route else NO_ROUTE)
+        if failure is not None:
+            seen.add(failure)
+            if not config.relax_on_deadline:
+                break
+    if DEADLINE in seen:
+        return [], DEADLINE
+    return [], (OFF_DUTY if OFF_DUTY in seen else NO_ROUTE)
 

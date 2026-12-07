@@ -49,6 +49,7 @@ REPORT_HEADER = "from,to,weather,source,reported_status"
 TRAFFIC_HEADER = "observation_nr,from,to,traffic_observation"
 RESPONDER_HEADER = "responder_id,type,start_location,capabilities,availability,time_until_available"
 INCIDENT_HEADER = "incident_id,location,priority,required_capability,timestamp,deadline,time_required"
+SHIFT_HEADER = "responder_id,shift_start,shift_end"
 
 Road = tuple[str, str, float, float]  # from, to, distance in metres, speed in metres per second
 
@@ -69,6 +70,7 @@ def write_scenario(
     cpt: Optional[dict[str, Any]] = None,
     hmm: Optional[dict[str, Any]] = None,
     skip_files: Sequence[str] = (),
+    shift_lines: Optional[Sequence[str]] = None,
 ) -> Path:
     """Write a complete scenario folder. By default: one responder at the first node, one incident at the second."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -90,6 +92,8 @@ def write_scenario(
     write_lines(folder / "incidents.csv", INCIDENT_HEADER, incident_lines)
     write_lines(folder / "road_reports.csv", REPORT_HEADER, report_lines)
     write_lines(folder / "observed_traffic.csv", TRAFFIC_HEADER, traffic_lines)
+    if shift_lines is not None:      # no shifts.csv: every responder is always on duty
+        write_lines(folder / "shifts.csv", SHIFT_HEADER, shift_lines)
     for name in skip_files:
         (folder / name).unlink()
     return folder

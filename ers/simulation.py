@@ -18,6 +18,7 @@ from ers.config import Config
 from ers.models import Incident, Scenario
 from ers.planner import Decision, decide
 from ers.routing import RouteOracle
+from ers.shifts import ALWAYS_ON_DUTY, next_shift_start
 from ers.state import IncidentRecord, IncidentState, ResponderState, StartedAssignment
 
 OPEN_STATES = (IncidentState.PENDING, IncidentState.ASSIGNED_NOT_STARTED)
@@ -72,7 +73,8 @@ class SimulationResult:
 def initial_responder_states(planning_scenario: Scenario) -> dict[str, ResponderState]:
     return {
         responder.id: ResponderState(responder.id, responder.capabilities,
-                                     responder.start_location, responder.time_until_available)
+                                     responder.start_location, responder.time_until_available,
+                                     planning_scenario.shifts.get(responder.id, ALWAYS_ON_DUTY))
         for responder in planning_scenario.responders
     }
 
@@ -103,13 +105,21 @@ def apply_decision(t: float, decision: Decision, records: dict[str, IncidentReco
 
 def next_clock(t: float, feed: IncidentFeed, records: dict[str, IncidentRecord],
                responders: dict[str, ResponderState]) -> Optional[float]:
-    """The next decision moment, or None if there is none."""
+    """The next decision moment, or None if there is none.
+
+    Moments: the next incident timestamp and, while an incident is open, the next moment a responder becomes free
+    or comes on duty (its next shift start): a waiting incident may be served then.
+    """
     candidates: list[float] = []
     next_incident = feed.next_timestamp()
     if next_incident is not None:
         candidates.append(next_incident)
     if any(record.state in OPEN_STATES for record in records.values()):
         candidates += [state.free_at for state in responders.values() if state.free_at > t]
+        for state in responders.values():
+            shift_start = next_shift_start(state.shifts, t)
+            if shift_start is not None:
+                candidates.append(shift_start)
     return min(candidates) if candidates else None
 
 

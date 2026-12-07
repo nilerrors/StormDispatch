@@ -15,6 +15,8 @@ import json
 from pathlib import Path
 from typing import Any, Optional
 
+from ers.shifts import ALWAYS_ON_DUTY, Shifts
+
 from ers.models import (
     PRIORITY_RANK, STATUSES, HMMParams, Incident, Node, Responder, Road, RoadCPT,
     RoadKey, RoadReports, Scenario,
@@ -288,6 +290,36 @@ def load_traffic(path: Path, roads: dict[RoadKey, Road], hmm: HMMParams,
             for key, items in collected.items()}
 
 
+# ---------------------------------------------------------------- shifts
+def load_shifts(path: Path, responders: tuple[Responder, ...], warnings: list[str]) -> dict[str, Shifts]:
+    """shifts.csv: responder_id, shift_start, shift_end. Each row is an on-duty interval [start, end) in seconds.
+
+    Without the file every responder is always on duty. With the file, a responder without rows is never on duty.
+    """
+    known = {responder.id for responder in responders}
+    if not path.is_file():
+        return {responder_id: ALWAYS_ON_DUTY for responder_id in known}
+    collected: dict[str, list[tuple[float, float]]] = {responder_id: [] for responder_id in known}
+    for row in read_rows(path):
+        responder_id = text_of(row, "responder_id", path.name)
+        if responder_id not in known:
+            raise ValueError(f"{path.name}: shift for unknown responder {responder_id}")
+        start, end = number_of(row, "shift_start", path.name), number_of(row, "shift_end", path.name)
+        if start < 0 or end <= start:
+            raise ValueError(f"{path.name}: responder {responder_id} has an empty or negative shift [{start}, {end})")
+        collected[responder_id].append((start, end))
+    shifts: dict[str, Shifts] = {}
+    for responder_id, intervals in collected.items():
+        intervals.sort()
+        for (_, first_end), (second_start, _) in zip(intervals, intervals[1:]):
+            if second_start < first_end:
+                raise ValueError(f"{path.name}: responder {responder_id} has overlapping shifts")
+        if not intervals:
+            warnings.append(f"{path.name}: responder {responder_id} has no shift and is never on duty")
+        shifts[responder_id] = tuple(intervals)
+    return shifts
+
+
 # ---------------------------------------------------------------- the whole scenario
 def load_scenario(folder: str | Path) -> Scenario:
     folder = Path(folder)
@@ -309,10 +341,13 @@ def load_scenario(folder: str | Path) -> Scenario:
         traffic = load_traffic(traffic_path, roads, hmm, warnings)
     else:
         warnings.append("observed_traffic.csv not found, no road has a traffic sequence")
+    responders = load_responders(folder / "responders.csv", nodes, warnings)
+    shifts = load_shifts(folder / "shifts.csv", responders, warnings)     # before warnings is frozen below
     return Scenario(
         name=folder.name, nodes=nodes, roads=roads,
-        responders=load_responders(folder / "responders.csv", nodes, warnings),
+        responders=responders,
         incidents=load_incidents(folder / "incidents.csv", nodes),
         reports=reports, traffic=traffic, road_cpt=cpt, hmm=hmm, warnings=tuple(warnings),
+        shifts=shifts,
     )
 

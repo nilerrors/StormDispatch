@@ -92,6 +92,8 @@ class Scenario:
     road_cpt: RoadCPT
     hmm: HMMParams
     warnings: tuple[str, ...]
+    shifts: dict[str, tuple[tuple[float, float], ...]] = dataclasses.field(default_factory=dict)
+    # responder id to its on-duty intervals [start, end), sorted; public, so planning code may use it
 
     def without_incidents(self) -> "Scenario":
         """A copy that has no incident list. Planning code gets this one, so it cannot see any incident."""

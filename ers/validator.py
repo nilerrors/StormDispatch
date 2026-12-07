@@ -12,6 +12,7 @@ Codes
   V10 start before responder is free (free = team arrival of its previous incident + duration)
   V11 road at or above the highest exclusion level
   V12 late arrival (hard mode)   V13 statistics.txt disagrees with the recomputation
+  V14 a job does not fit inside one shift of the responder (departure until team arrival + duration)
 
 Teams: the entries that share an incident_id form its team. Work starts when the last member arrives, so the
 incident's arrival is the latest member arrival. Replay is done in two passes: pass 1 checks every entry's path
@@ -35,6 +36,7 @@ from ers.belief_model import BeliefModel
 from ers.config import Config, load_config
 from ers.loading import load_scenario
 from ers.models import Incident, Responder, Scenario, meets_deadline
+from ers.shifts import ALWAYS_ON_DUTY, Shifts, fits_in_shift
 
 REQUIRED_KEYS = {"responder_id", "incident_id", "path", "time"}
 
@@ -217,8 +219,9 @@ def replay_paths(responder: Responder, items: list[tuple[int, dict[str, Any]]], 
 
 
 def replay_free_times(responder: Responder, items: list[tuple[int, dict[str, Any]]], incidents: dict[str, Incident],
-                      config: Config, report: ValidationReport) -> None:
-    """Pass 2: a responder may only leave once the work of its previous incident (team arrival + duration) is done."""
+                      shifts: Shifts, config: Config, report: ValidationReport) -> None:
+    """Pass 2: a responder may only leave once the work of its previous incident (team arrival + duration) is done
+    (V10), and every job must fit inside one of its shifts (V14)."""
     free: float = responder.time_until_available
     for _, entry in sorted(items, key=entry_order):
         incident = incidents[entry["incident_id"]]
@@ -226,6 +229,11 @@ def replay_free_times(responder: Responder, items: list[tuple[int, dict[str, Any
             report.error("V10", f"{responder.id} to {incident.id}: start {entry['time']} is before the responder "
                                 f"is free at {free:.3f}")
         team_arrival = report.arrivals.get(incident.id)
+        if team_arrival is not None:
+            done = team_arrival + incident.duration
+            if not fits_in_shift(shifts, entry["time"], done, config.deadline_tolerance):
+                report.error("V14", f"{responder.id} to {incident.id}: the job from {entry['time']} to {done:.3f} "
+                                    f"does not fit inside one shift")
         free = team_arrival + incident.duration if team_arrival is not None else entry["time"]
 
 
@@ -337,7 +345,8 @@ def validate(scenario: Scenario, beliefs: BeliefModel, plan_json: Any, statistic
     for responder_id, items in by_responder.items():
         replay_paths(responders[responder_id], items, incidents, scenario, beliefs, config, report)
     for responder_id, items in by_responder.items():
-        replay_free_times(responders[responder_id], items, incidents, config, report)
+        replay_free_times(responders[responder_id], items, incidents,
+                          scenario.shifts.get(responder_id, ALWAYS_ON_DUTY), config, report)
     check_team_skills(usable, incidents, responders, report)
     recompute_statistics(usable, incidents, config, report)
     if statistics_text is not None:
