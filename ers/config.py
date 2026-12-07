@@ -48,6 +48,9 @@ class Config:
     # Teams (Assignment 2): an incident may need several skills; a team of responders can cover them together
     allow_teams: bool = True                    # false: only a responder with every required skill is eligible
     max_team_options: int = 5                   # multi-member teams kept per incident (single responders are always kept)
+    # Incident releases (Assignment 2): the simulator asks for new incidents every release_step seconds
+    release_step: float = 60.0                  # seconds between release checks; an incident is seen at most this late
+    day_end: float = 43200.0                    # last release check (a generated day lasts 12 hours)
     # Output and validation (used from step 4 and 5)
     risk_flag_threshold: float = 0.2
     validate_after_run: bool = True
@@ -104,6 +107,8 @@ def validate_config(config: Config) -> None:
     require(is_integer(config.enumeration_cap) and config.enumeration_cap >= 1, "enumeration_cap must be an integer >= 1")
     require(is_integer(config.compare_decimals) and config.compare_decimals >= 0, "compare_decimals must be an integer >= 0")
     require(is_integer(config.max_team_options) and config.max_team_options >= 0, "max_team_options must be an integer >= 0")
+    require(is_number(config.release_step) and config.release_step > 0, "release_step must be a number > 0")
+    require(is_number(config.day_end) and config.day_end >= 0, "day_end must be a number >= 0")
     require(is_number(config.risk_flag_threshold) and 0 <= config.risk_flag_threshold <= 1, "risk_flag_threshold must be in [0, 1]")
     require(is_integer(config.n_worlds) and config.n_worlds >= 1, "n_worlds must be an integer >= 1")
     require(is_integer(config.seed), "seed must be an integer")

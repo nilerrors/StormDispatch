@@ -1,7 +1,12 @@
-"""Entry point: load a scenario, run the planner, write plan.json and statistics.txt, validate."""
+"""Entry point: load a scenario, run the planner, write plan.json and statistics.txt, validate.
+
+    python run.py Scenarios/Scenario1                       a scenario folder; incidents.csv is replayed
+    python run.py generator/city --day 0 --split training   a generated day; incidents come from IncidentGenerator
+"""
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import sys
 from collections import Counter
@@ -11,7 +16,7 @@ from typing import Optional, Sequence
 from ers.config import load_config
 from ers.loading import load_scenario
 from ers.models import Scenario
-from ers.pipeline import plan_scenario
+from ers.pipeline import plan_generated_day, plan_scenario
 from ers.plan_io import load_plan_json, write_plan
 from ers.stats import compute_statistics, format_statistics, write_statistics
 from ers.validator import validate
@@ -35,6 +40,20 @@ def describe(scenario: Scenario) -> list[str]:
     return lines
 
 
+def make_generator(args: argparse.Namespace):
+    """An IncidentGenerator for one day, imported from the supplied generator folder.
+
+    The generator imports demand_process as a top-level module, so its folder goes on the import path.
+    """
+    folder = Path(args.generator_dir) if args.generator_dir else Path(args.scenario_dir).resolve().parent
+    if not (folder / "incident_generator.py").is_file():
+        raise FileNotFoundError(f"no incident_generator.py in {folder}; pass --generator-dir")
+    sys.path.insert(0, str(folder.resolve()))
+    module = importlib.import_module("incident_generator")
+    return module.IncidentGenerator(seed=args.seed, day=args.day, split=args.split,
+                                    demand_scale=args.demand_scale, city=Path(args.scenario_dir))
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Emergency response planner")
     parser.add_argument("scenario_dir", help="folder with the seven scenario files")
@@ -42,19 +61,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--output-dir", default=None, help="where plan.json and statistics.txt are written")
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE",
                         help="override one parameter, for example --set pricing_mode=free_flow")
+    generated = parser.add_argument_group("generated day (scenario_dir is then the city folder, without incidents.csv)")
+    generated.add_argument("--day", type=int, default=None, help="zero-based day index: release incidents from the generator")
+    generated.add_argument("--split", default="training", choices=("training", "validation", "evaluation"))
+    generated.add_argument("--seed", type=int, default=42, help="generator master seed")
+    generated.add_argument("--demand-scale", type=float, default=1.0)
+    generated.add_argument("--generator-dir", default=None,
+                           help="folder with incident_generator.py (default: the parent of scenario_dir)")
     args = parser.parse_args(argv)
     overrides = list(args.overrides)
     if args.output_dir is not None:
         overrides.append(f"output_dir={json.dumps(args.output_dir)}")
     try:
         config = load_config(args.config, overrides)
-        scenario = load_scenario(args.scenario_dir)
-    except (ValueError, FileNotFoundError) as error:
+        if args.day is None:
+            scenario = load_scenario(args.scenario_dir)
+            print("\n".join(describe(scenario)))
+            outcome = plan_scenario(scenario, config)
+        else:
+            city = load_scenario(args.scenario_dir, with_incidents=False)
+            generator = make_generator(args)
+            outcome, scenario = plan_generated_day(city, generator, config)
+            print("\n".join(describe(scenario)))
+    except (ValueError, FileNotFoundError, ImportError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
-    print("\n".join(describe(scenario)))
-
-    outcome = plan_scenario(scenario, config)
     beliefs, result = outcome.beliefs, outcome.result
 
     output = Path(config.output_dir)

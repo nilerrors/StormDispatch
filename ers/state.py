@@ -124,6 +124,7 @@ class IncidentRecord:
     option: Optional[Option] = None
     unhandled_reason: Optional[str] = None
     unhandled_at: Optional[float] = None
+    released_at: Optional[float] = None     # when the simulation first saw the incident (release time >= timestamp)
 
     def _move_to(self, new_state: IncidentState) -> None:
         if new_state not in ALLOWED_MOVES[self.state]:

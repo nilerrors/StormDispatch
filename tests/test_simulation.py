@@ -4,7 +4,8 @@ from ers.belief_model import BeliefModel
 from ers.config import Config
 from ers.eligibility import build_options
 from ers.routing import RouteOracle
-from ers.simulation import IncidentFeed, run_simulation
+from ers.releases import CsvReplay
+from ers.simulation import run_simulation
 from ers.state import IncidentState
 from tests.builders import LINE, incident_line, make_world, responder_line, simulate
 
@@ -15,17 +16,17 @@ def entries(result):
     return [(a.incident_id, a.responder_id, a.start, a.arrival, a.path) for a in ordered]
 
 
-def test_feed_reveals_each_incident_once_in_order(scenario1):
-    # What: the feed hands out incidents only when their timestamp is reached, once each, and next_timestamp is only a time.
+def test_csv_replay_releases_each_incident_once_in_order(scenario1):
+    # What: the replay follows the generator's rule: incidents with timestamp <= t, each once, times nondecreasing.
     # By hand: Scenario 1 timestamps are 0 (four incidents), 50 (two), 60 (one).
-    feed = IncidentFeed(scenario1.incidents)
-    assert feed.next_timestamp() == 0.0
-    assert [i.id for i in feed.reveal_up_to(0.0)] == ["I1", "I2", "I3", "I4"]
-    assert feed.reveal_up_to(0.0) == []
-    assert feed.next_timestamp() == 50.0
-    assert [i.id for i in feed.reveal_up_to(55.0)] == ["I5", "I6"]
-    assert [i.id for i in feed.reveal_up_to(1000.0)] == ["I7"]
-    assert feed.next_timestamp() is None
+    replay = CsvReplay(scenario1.incidents)
+    assert [i.id for i in replay.release_until(0.0)] == ["I1", "I2", "I3", "I4"]
+    assert replay.release_until(0.0) == []
+    assert [i.id for i in replay.release_until(55.0)] == ["I5", "I6"]
+    assert replay.unreleased() == 1
+    assert [i.id for i in replay.release_until(1000.0)] == ["I7"]
+    with pytest.raises(ValueError):
+        replay.release_until(999.0)     # time may not go back
 
 
 def test_planning_scenario_must_not_contain_incidents(tmp_path):
@@ -36,16 +37,17 @@ def test_planning_scenario_must_not_contain_incidents(tmp_path):
 
 
 def test_busy_responder_serves_a_second_incident_after_the_first(tmp_path):
-    # What: R1 serves I1, and I2 (known at 3) is assigned to R1 in advance and starts when R1 is free.
-    # By hand: I1 at B: start 0, A to B 10 s, arrival 10, handling 5, so R1 is free at 15 at B.
-    #   I2 at C appears at 3: R1 busy until 15, B to C 10 s: provisional start 15, arrival 25. Moments are at 0, 3 and 15.
-    #   Response times: I1 10 - 0 = 10, I2 25 - 3 = 22.
+    # What: R1 serves I1, and I2 is assigned to R1 in advance and starts when R1 is free.
+    # By hand: I1 at B: start 0, A to B 10 s, arrival 10, handling 100, so R1 is free at 110 at B.
+    #   I2 at C appears at 3 and is released at the 60 s tick. R1 is busy until 110, B to C 10 s: provisional start 110,
+    #   arrival 120. Moments with open incidents: 0 (I1), 60 (I2 released) and 110 (R1 free, I2 starts).
     world = make_world(tmp_path, LINE, responder_lines=[responder_line("R1", "A")],
-                       incident_lines=[incident_line("I1", "B", timestamp=0), incident_line("I2", "C", timestamp=3)])
+                       incident_lines=[incident_line("I1", "B", timestamp=0, duration=100),
+                                       incident_line("I2", "C", timestamp=3, deadline=500)])
     result = simulate(world)
-    assert entries(result) == [("I1", "R1", 0.0, 10.0, ("A", "B")), ("I2", "R1", 15.0, 25.0, ("B", "C"))]
-    assert [m.time for m in result.moments] == [0.0, 3.0, 15.0]
-    assert result.moments[1].chosen == {"I2": ("R1", 15.0)}      # provisional at time 3, started at time 15
+    assert entries(result) == [("I1", "R1", 0.0, 10.0, ("A", "B")), ("I2", "R1", 110.0, 120.0, ("B", "C"))]
+    assert [m.time for m in result.moments] == [0.0, 60.0, 110.0]
+    assert result.moments[1].chosen == {"I2": ("R1", 110.0)}     # provisional at time 60, started at time 110
 
 
 def test_incident_waits_for_the_only_responder(tmp_path):
@@ -80,13 +82,14 @@ def test_soft_mode_serves_the_late_incident(tmp_path):
 
 
 def test_unhandled_at_once_without_capability_or_route(tmp_path):
-    # What: an incident nobody can serve is marked unhandled at its own timestamp, with the right reason.
+    # What: an incident nobody can serve is marked unhandled as soon as it is released, with the right reason.
+    # By hand: timestamps 4 and 6 are both released at the 60 s tick.
     world = make_world(tmp_path, LINE, nodes=["A", "B", "C", "Z"], responder_lines=[responder_line("R1", "A")],
                        incident_lines=[incident_line("I1", "B", capability="Y", timestamp=4),
                                        incident_line("I2", "Z", timestamp=6)])
     records = simulate(world).records
-    assert (records["I1"].unhandled_at, records["I1"].unhandled_reason) == (4.0, "NO_CAPABLE")
-    assert (records["I2"].unhandled_at, records["I2"].unhandled_reason) == (6.0, "NO_ROUTE")
+    assert (records["I1"].released_at, records["I1"].unhandled_at, records["I1"].unhandled_reason) == (60.0, 60.0, "NO_CAPABLE")
+    assert (records["I2"].released_at, records["I2"].unhandled_at, records["I2"].unhandled_reason) == (60.0, 60.0, "NO_ROUTE")
 
 
 def test_no_incidents_gives_an_empty_run(tmp_path):
@@ -154,7 +157,9 @@ def test_scenario2_responder_is_already_at_the_incident(scenario2):
     # Why: shows the single-node path in real data, and that a responder moved by earlier work can already be in place.
     # By hand: R6 starts at N6 and serves I6 at N5 first: N6 to N5 is 25.53 s on a road with reports, arrival 34.53,
     #   handling 45 s, so R6 is free at 79.53 and is still at N5, where I12 (appears at 60) is. Arrival 79.53 <= 90.
-    config = Config()
+    # Release step 10: every Scenario 2 timestamp is a multiple of 10 s, so each incident is released at its timestamp.
+    #   With the default 60 s, I8 and I12 are released too late for their tight deadlines (see the next test).
+    config = Config(release_step=10.0)
     planning = scenario2.without_incidents()
     result = run_simulation(scenario2.incidents, planning, RouteOracle(planning, BeliefModel(planning, config)), config)
     i12 = next(a for a in result.started if a.incident_id == "I12")

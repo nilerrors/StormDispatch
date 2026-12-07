@@ -321,9 +321,12 @@ def load_shifts(path: Path, responders: tuple[Responder, ...], warnings: list[st
 
 
 # ---------------------------------------------------------------- the whole scenario
-def load_scenario(folder: str | Path) -> Scenario:
+def load_scenario(folder: str | Path, with_incidents: bool = True) -> Scenario:
+    """Load a scenario folder. with_incidents=False loads only the city (graph, responders, shifts, roads), for a day
+    whose incidents come from the generator; incidents.csv is then not needed."""
     folder = Path(folder)
-    missing = [name for name in REQUIRED_FILES if not (folder / name).is_file()]
+    required = REQUIRED_FILES if with_incidents else tuple(n for n in REQUIRED_FILES if n != "incidents.csv")
+    missing = [name for name in required if not (folder / name).is_file()]
     if missing:
         raise FileNotFoundError(f"{folder}: missing required files {missing}")
     warnings: list[str] = []
@@ -346,7 +349,7 @@ def load_scenario(folder: str | Path) -> Scenario:
     return Scenario(
         name=folder.name, nodes=nodes, roads=roads,
         responders=responders,
-        incidents=load_incidents(folder / "incidents.csv", nodes),
+        incidents=load_incidents(folder / "incidents.csv", nodes) if with_incidents else (),
         reports=reports, traffic=traffic, road_cpt=cpt, hmm=hmm, warnings=tuple(warnings),
         shifts=shifts,
     )

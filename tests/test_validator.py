@@ -21,7 +21,9 @@ REPORTS_STORM_A_TO_B = ["A,B,Storm,Citizen,Blocked", "A,B,Storm,Police,Blocked",
 
 def line_world(tmp_path, **args):
     # R1 (capability X) and R2 (capability Y) at A. I1 at B appears at 0, I2 at C appears at 3, both deadline 100.
-    # R1 serves I1 (A to B, arrival 10, free at 15) and then I2 (B to C, start 15, arrival 25).
+    # The planner: R1 serves I1 (A to B, arrival 10, free at 15). I2 is released at the 60 s tick, so R1 leaves B at 60
+    #   and arrives at C at 70. The hand-written plan E0, E1 below leaves at 15 instead: the validator accepts that too,
+    #   because it checks the plan against the incident timestamps, not against when the planner could have seen them.
     return make_world(tmp_path, LINE, responder_lines=[responder_line("R1", "A"), responder_line("R2", "A", "Y")],
                       incident_lines=[incident_line("I1", "B", timestamp=0), incident_line("I2", "C", timestamp=3)], **args)
 
@@ -35,11 +37,11 @@ def check(world, plan, statistics_text=None):
 
 
 def test_plan_of_the_line_world_is_valid(tmp_path):
-    # What: the planner's plan for the small world passes, and the recomputed arrivals are 10 and 25.
-    # By hand: see the simulation test: I1 arrives at 10, I2 at 15 + 10 = 25.
+    # What: the planner's plan for the small world passes, and the recomputed arrivals are 10 and 70.
+    # By hand: I1 is released at 0 and arrives at 10. I2 (timestamp 3) is released at the 60 s tick: B to C, 60 + 10 = 70.
     world = line_world(tmp_path)
     report = check(world, good_plan(world))
-    assert report.ok and report.arrivals == {"I1": 10.0, "I2": 25.0}
+    assert report.ok and report.arrivals == {"I1": 10.0, "I2": 70.0}
 
 
 E0 = {"responder_id": "R1", "incident_id": "I1", "path": ["A", "B"], "time": 0.0}

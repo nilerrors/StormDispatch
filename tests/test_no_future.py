@@ -88,9 +88,14 @@ def test_the_test_detects_a_planner_that_looks_ahead(tmp_path, monkeypatch):
     assert prefix_differences(cheat_full, cheat_cut, 0.0) == ["started assignments differ"]
 
 
-def test_only_the_simulation_module_touches_the_incident_feed():
-    # What: no module except simulation.py mentions IncidentFeed. Why: planning code must have no way to reach future incidents.
+def test_only_the_simulation_side_touches_the_incident_sources():
+    # What: only releases.py (the sources), simulation.py (asks them) and pipeline.py (builds them) mention the incident
+    #   sources or release_until. Why: planning code (eligibility, allocation, planner, beliefs) must have no way to
+    #   reach unreleased incidents.
     folder = Path(ers.__file__).parent
-    offenders = [path.name for path in folder.glob("*.py") if path.name != "simulation.py" and "IncidentFeed" in path.read_text(encoding="utf-8")]
+    allowed = {"releases.py", "simulation.py", "pipeline.py"}
+    names = ("CsvReplay", "GeneratorSource", "release_until", "IncidentGenerator")
+    offenders = [path.name for path in folder.glob("*.py")
+                 if path.name not in allowed and any(name in path.read_text(encoding="utf-8") for name in names)]
     assert offenders == []
 

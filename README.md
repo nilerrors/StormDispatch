@@ -24,6 +24,13 @@ in the repository root, or point the tests to it with the environment variable `
 python run.py Scenarios/Scenario1
 ```
 
+A generated day can also run without writing a folder: the incidents then come straight from the supplied
+`IncidentGenerator` (scenario_dir is the city folder; `--generator-dir` defaults to its parent):
+
+```
+python run.py generator/city --day 0 --split training --seed 42
+```
+
 A scenario folder contains `city_graph.json`, `responders.csv`, `incidents.csv`, `road_reports.csv`,
 `observed_traffic.csv`, `road_probabilities.json` and `traffic_probabilities.json`, and optionally `shifts.csv`
 (`responder_id,shift_start,shift_end`, on-duty intervals [start, end) in seconds; without it every responder is
@@ -87,6 +94,8 @@ Every parameter lives in `ers/config.py`. Values come from the defaults, then fr
 | `compare_decimals` | `9` | rounding of response time totals before they are compared |
 | `allow_teams` | `true` | an incident may be served by a team whose skills together cover it. `false`: only a responder with every required skill |
 | `max_team_options` | `5` | multi-member teams kept per incident after ranking (single responders are always kept) |
+| `release_step` | `60` | seconds between release checks: an incident is seen at most this long after its timestamp |
+| `day_end` | `43200` | last release check (12 hours); a run stops after it once nothing is open. A later incident is an error |
 | `risk_flag_threshold` | `0.2` | validator risk summary: roads with reports above this P(Blocked) are flagged |
 | `validate_after_run` | `true` | run the validator after `run.py` |
 | `output_dir` | `.` | where the output files go |
@@ -145,6 +154,11 @@ only when their timestamp is reached.
 - An incident may need several skills. It is served by a minimal team whose skills together cover it; work starts when
   the last member arrives and every member is free at team arrival + duration. One incident at a time per responder.
   A responder that is busy or off duty can be assigned in advance and starts when it is free and on duty.
+- Incident releases: the simulation never knows when the next incident comes. At every decision moment, and at least
+  every `release_step` seconds (default 60), it asks the incident source for new incidents with `release_until(t)`
+  (the generator's interface; a CSV is replayed with the same rule). An incident is seen at most `release_step`
+  seconds after its timestamp; statistics.txt reports the average delay. The validator checks starts against the
+  timestamps, not against the release moments.
 - Shifts: a job must fit inside one shift of every member, from its departure until the work is done (no overtime).
   A responder going off duty stays where it last was. Incidents that no team can finish on duty today are unhandled
   with reason `OFF_DUTY`.

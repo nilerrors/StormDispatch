@@ -1,53 +1,33 @@
-"""The event loop: advances time, reveals incidents, takes decisions, freezes started assignments.
+"""The event loop: advances time, releases incidents, takes decisions, freezes started assignments.
 
-Time jumps from event to event. A decision moment happens
-  - when an incident becomes known (its timestamp), and
-  - when a responder becomes free while incidents are still open.
-Only assignments that have started are frozen. Assignments that start later are decided again
+The simulation does not know when the next incident comes. It asks the incident source (ers/releases.py) for new
+incidents at every decision moment. A decision moment happens
+  - every config.release_step seconds (a tick: 0, step, 2 step, ...) up to config.day_end, and,
+    while incidents are open,
+  - when a responder becomes free, and
+  - when a responder's shift starts.
+So an incident is released at most release_step seconds after its timestamp; its record keeps the release time.
+After day_end the loop only continues while incidents are open. Only assignments that have started are frozen. Assignments that start later are decided again
 at the next moment. A team is frozen as a whole as soon as its first member leaves: the other members
 are then committed to their (later) departures, and every member is free again when the work is done,
-which is the last member's arrival plus the incident duration. The incident feed lives only in this module, and the planning scenario
-that is passed in must not contain incidents, so planning code cannot see future incidents.
+which is the last member's arrival plus the incident duration. The incident source lives only in this module, and the planning
+scenario that is passed in must not contain incidents, so planning code cannot see future incidents.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, replace
 from typing import Optional, Sequence
 
 from ers.config import Config
 from ers.models import Incident, Scenario
 from ers.planner import Decision, decide
+from ers.releases import CsvReplay, IncidentSource
 from ers.routing import RouteOracle
 from ers.shifts import ALWAYS_ON_DUTY, next_shift_start
 from ers.state import IncidentRecord, IncidentState, ResponderState, StartedAssignment
 
 OPEN_STATES = (IncidentState.PENDING, IncidentState.ASSIGNED_NOT_STARTED)
-
-
-class IncidentFeed:
-    """Holds every incident and hands them out only when their timestamp is reached."""
-
-    def __init__(self, incidents: Sequence[Incident]) -> None:
-        self._incidents = sorted(incidents, key=feed_order)
-        self._next_index = 0
-
-    def reveal_up_to(self, t: float) -> list[Incident]:
-        """All not yet revealed incidents with timestamp <= t. Each incident is returned once."""
-        revealed: list[Incident] = []
-        while self._next_index < len(self._incidents) and self._incidents[self._next_index].timestamp <= t:
-            revealed.append(self._incidents[self._next_index])
-            self._next_index += 1
-        return revealed
-
-    def next_timestamp(self) -> Optional[float]:
-        """Time of the next incident (not the incident itself). Only used to set the clock."""
-        if self._next_index < len(self._incidents):
-            return self._incidents[self._next_index].timestamp
-        return None
-
-
-def feed_order(incident: Incident) -> tuple[float, str]:
-    return (incident.timestamp, incident.id)
 
 
 @dataclass(frozen=True)
@@ -103,17 +83,22 @@ def apply_decision(t: float, decision: Decision, records: dict[str, IncidentReco
         records[incident_id].mark_pending()
 
 
-def next_clock(t: float, feed: IncidentFeed, records: dict[str, IncidentRecord],
-               responders: dict[str, ResponderState]) -> Optional[float]:
-    """The next decision moment, or None if there is none.
+def next_tick(t: float, step: float) -> float:
+    """The first multiple of step strictly after t. Ticks are k * step, so they do not drift."""
+    return (math.floor(t / step + 1e-9) + 1) * step
 
-    Moments: the next incident timestamp and, while an incident is open, the next moment a responder becomes free
+
+def next_clock(t: float, config: Config, records: dict[str, IncidentRecord],
+               responders: dict[str, ResponderState]) -> Optional[float]:
+    """The next decision moment, or None when the day is over and nothing is open.
+
+    Moments: the next tick (up to day_end) and, while an incident is open, the next moment a responder becomes free
     or comes on duty (its next shift start): a waiting incident may be served then.
     """
     candidates: list[float] = []
-    next_incident = feed.next_timestamp()
-    if next_incident is not None:
-        candidates.append(next_incident)
+    tick = next_tick(t, config.release_step)
+    if tick <= config.day_end:
+        candidates.append(tick)
     if any(record.state in OPEN_STATES for record in records.values()):
         candidates += [state.free_at for state in responders.values() if state.free_at > t]
         for state in responders.values():
@@ -123,17 +108,20 @@ def next_clock(t: float, feed: IncidentFeed, records: dict[str, IncidentRecord],
     return min(candidates) if candidates else None
 
 
-def run_simulation(incidents: Sequence[Incident], planning_scenario: Scenario, oracle: RouteOracle,
+def run_simulation(incidents: Sequence[Incident] | IncidentSource, planning_scenario: Scenario, oracle: RouteOracle,
                    config: Config) -> SimulationResult:
+    """Run one day. incidents is a source with release_until (ers/releases.py) or a plain list, replayed as CSV."""
     if planning_scenario.incidents:
         raise ValueError("the planning scenario must not contain incidents; use scenario.without_incidents()")
-    feed = IncidentFeed(incidents)
+    source: IncidentSource = incidents if hasattr(incidents, "release_until") else CsvReplay(incidents)
     responders = initial_responder_states(planning_scenario)
     result = SimulationResult()
-    t = feed.next_timestamp()
+    t: Optional[float] = 0.0
     while t is not None:
-        for incident in feed.reveal_up_to(t):
-            result.records[incident.id] = IncidentRecord(incident)
+        for incident in source.release_until(t):
+            if incident.id in result.records:
+                raise ValueError(f"incident {incident.id} was released twice")
+            result.records[incident.id] = IncidentRecord(incident, released_at=t)
         open_list = open_incidents(result.records)
         if open_list:
             decision = decide(t, open_list, list(responders.values()), oracle, config)
@@ -143,7 +131,10 @@ def run_simulation(incidents: Sequence[Incident], planning_scenario: Scenario, o
                 decision.waiting, dict(decision.unhandled), tuple(responders.values()),
                 decision.mode, decision.visited))
             apply_decision(t, decision, result.records, responders, result)
-        t = next_clock(t, feed, result.records, responders)
+        t = next_clock(t, config, result.records, responders)
+    if source.unreleased():
+        raise ValueError(f"{source.unreleased()} incidents have a timestamp after day_end ({config.day_end} s); "
+                         f"raise day_end")
     still_open = [iid for iid, record in result.records.items() if record.state in OPEN_STATES]
     if still_open:
         raise RuntimeError(f"simulation ended with open incidents {still_open}; this is a bug")

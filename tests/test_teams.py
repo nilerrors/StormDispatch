@@ -116,23 +116,24 @@ def test_a_faster_team_beats_a_slow_single():
 
 # ---------------------------------------------------------------- simulation, plan, validator, statistics
 def team_world(tmp_path, second_incident=True):
-    # R1 (X) at A, R2 (Y) at C. I1 at C needs X and Y, appears at 0, duration 5.
-    # I2 at C needs only Y and appears at 1: R2 is the only one with Y.
-    incidents = [incident_line("I1", "C", capability="X;Y", timestamp=0, duration=5)]
+    # R1 (X) at A, R2 (Y) at C. I1 at C needs X and Y, appears at 0, duration 100.
+    # I2 at C needs only Y, appears at 1 and is released at the 60 s tick: R2 is the only one with Y.
+    incidents = [incident_line("I1", "C", capability="X;Y", timestamp=0, duration=100)]
     if second_incident:
-        incidents.append(incident_line("I2", "C", capability="Y", timestamp=1, duration=5))
+        incidents.append(incident_line("I2", "C", capability="Y", timestamp=1, duration=5, deadline=500))
     return make_world(tmp_path, LINE, responder_lines=[responder_line("R1", "A", "X"), responder_line("R2", "C", "Y")],
                       incident_lines=incidents)
 
 
 def test_every_member_is_free_after_the_work_not_after_its_own_arrival(tmp_path):
-    # By hand: I1: R1 leaves A at 0 and arrives at 20; R2 is on scene at 0. Work runs 20 to 25, so both are free at 25.
-    #   I2 needs R2: R2 may leave only at 25 (not at 0 + 5 = 5, which its own arrival would suggest). Already at C: arrival 25.
+    # By hand: I1: R1 leaves A at 0 and arrives at 20; R2 is on scene at 0. Work runs 20 to 120, so both are free at 120.
+    #   I2 (released at 60) needs R2: R2 may leave only at 120, not at 0 + 100 = 100 as its own arrival would suggest.
+    #   R2 is already at C: arrival 120.
     result = simulate(team_world(tmp_path))
     entries = sorted((a.incident_id, a.responder_id, a.start, a.arrival, a.path) for a in result.started)
     assert entries == [("I1", "R1", 0.0, 20.0, ("A", "B", "C")),
                        ("I1", "R2", 0.0, 0.0, ("C",)),
-                       ("I2", "R2", 25.0, 25.0, ("C",))]
+                       ("I2", "R2", 120.0, 120.0, ("C",))]
 
 
 def test_plan_has_one_entry_per_member(tmp_path):
@@ -144,7 +145,7 @@ def test_plan_has_one_entry_per_member(tmp_path):
 def test_validator_accepts_the_team_plan_and_uses_the_last_arrival(tmp_path):
     world = team_world(tmp_path)
     report = validate(world.scenario, world.beliefs, plan_entries(simulate(world).started), None, world.config)
-    assert report.ok and report.arrivals == {"I1": 20.0, "I2": 25.0}
+    assert report.ok and report.arrivals == {"I1": 20.0, "I2": 120.0}
 
 
 def test_validator_rejects_a_team_that_misses_a_skill(tmp_path):
@@ -162,13 +163,13 @@ def test_validator_rejects_the_same_member_twice_on_one_incident(tmp_path):
 
 
 def test_validator_free_time_waits_for_the_whole_team(tmp_path):
-    # What: R2 leaves for I2 at 5. With its own arrival (0) + 5 that would look fine, but the team only arrives at 20,
-    #   so R2 is busy until 25: V10.
+    # What: R2 leaves for I2 at 100. With its own arrival (0) + 100 that would look fine, but the team only arrives at
+    #   20, so R2 is busy until 120: V10.
     world = team_world(tmp_path)
     plan = plan_entries(simulate(world).started)
     for entry in plan:
         if entry["incident_id"] == "I2":
-            entry["time"] = 5.0
+            entry["time"] = 100.0
     assert "V10" in validate(world.scenario, world.beliefs, plan, None, world.config).codes()
 
 

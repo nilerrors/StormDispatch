@@ -172,13 +172,14 @@ def test_unhandled_incidents_count_as_missed_in_the_realised_percentage(tmp_path
 def test_aggregation_arithmetic_with_fixed_worlds(tmp_path, monkeypatch):
     # What: the counting in evaluate_plan, checked with worlds that are not random: a cycle of four worlds for road B to C:
     #   Open, Congested, Blocked, Open (every other road Open), over 8 worlds so each occurs twice.
-    # Setup: R1 and R2 at A. I1 at C (deadline 26) and I2 at B (deadline 100), both appearing at time 4, so every entry starts at 4.
+    # Setup: R1 and R2 at A. I1 at C (deadline 26) and I2 at B (deadline 100), both appearing at time 4. With release_step 4
+    #   the tick at 4 releases both at their timestamp, so every entry starts at 4.
     #   The plan is R1 to I1 along A, B, C (20 s) and R2 to I2 along A, B (10 s).
     # By hand: I1 arrives at 4 + 20 = 24 when Open (met), 4 + 25 = 29 when Congested (late), and fails when Blocked.
     #   I2 always arrives at 14 (met). Failures: 2 of 16 entry-world pairs = 0.125 (per entry: I1 0.25, I2 0.0).
     #   Passable pairs: 6 + 8 = 14, of which late 2: late rate 2/14. Met entries: 4 + 8 = 12 over 8 worlds * 2 incidents = 75.0 percent.
     #   Response times (arrival - 4): I1 4 * 20 + 2 * 25 = 130, I2 8 * 10 = 80; mean 210 / 14 = 15.0.
-    world = make_world(tmp_path, LINE, config=Config(traffic_multipliers=ONES, pricing_mode="free_flow"),
+    world = make_world(tmp_path, LINE, config=Config(traffic_multipliers=ONES, pricing_mode="free_flow", release_step=4.0),
                        responder_lines=[responder_line("R1", "A"), responder_line("R2", "A")],
                        incident_lines=[incident_line("I1", "C", timestamp=4, deadline=26), incident_line("I2", "B", timestamp=4, deadline=100)])
     outcome = plan_scenario(world.scenario, world.config)

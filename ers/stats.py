@@ -11,6 +11,8 @@ Definitions
   relaxed routes          assignments (plan entries) whose path uses a road with P(Blocked) at least the base level
   served by a team        handled incidents with more than one member
   wait for teammates      per member: team arrival - own arrival, summed over all plan entries (idle time on scene)
+  release delay           release time - timestamp, averaged over all incidents: how late the simulation saw them
+                          (at most release_step)
 """
 from __future__ import annotations
 
@@ -39,6 +41,11 @@ class Statistics:
     team_incidents: int = 0                     # handled incidents with more than one member
     largest_team: int = 0
     teammate_wait_total: float = 0.0            # seconds members spend on scene waiting for the last member
+    average_release_delay: float = 0.0          # seconds between an incident's timestamp and its release
+
+
+def mean_or_zero(values: Sequence[float]) -> float:
+    return sum(values) / len(values) if values else 0.0
 
 
 def team_arrivals(started: Sequence[StartedAssignment]) -> dict[str, float]:
@@ -88,6 +95,8 @@ def compute_statistics(started: Sequence[StartedAssignment], records: dict[str, 
         team_incidents=sum(1 for size in sizes.values() if size > 1),
         largest_team=max(sizes.values(), default=0),
         teammate_wait_total=sum(arrivals[a.incident_id] - a.arrival for a in started),
+        average_release_delay=mean_or_zero([r.released_at - r.incident.timestamp for r in records.values()
+                                            if r.released_at is not None]),
     )
 
 
@@ -101,7 +110,8 @@ def parameter_text(config: Config) -> str:
             f"threshold_levels={levels}, status_multipliers={status}, traffic_multipliers={traffic}, "
             f"objective_order={config.objective_order}, "
             f"wait_tiebreak_latest_deadline={str(config.wait_tiebreak_latest_deadline).lower()}, "
-            f"allow_teams={str(config.allow_teams).lower()}, max_team_options={config.max_team_options}")
+            f"allow_teams={str(config.allow_teams).lower()}, max_team_options={config.max_team_options}, "
+            f"release_step={config.release_step:g}, day_end={config.day_end:g}")
 
 
 def format_statistics(stats: Statistics, config: Config) -> str:
@@ -125,6 +135,7 @@ def format_statistics(stats: Statistics, config: Config) -> str:
     ]
     lines.append(f"* Incidents served by a team: {stats.team_incidents} (largest team: {stats.largest_team})")
     lines.append(f"* Total wait for teammates on scene: {stats.teammate_wait_total:.1f} s")
+    lines.append(f"* Average release delay: {stats.average_release_delay:.1f} s (release_step {config.release_step:g} s)")
     if stats.unhandled_by_reason:
         reasons = ", ".join(f"{name}: {count}" for name, count in sorted(stats.unhandled_by_reason.items()))
         lines.append(f"* Unhandled reasons: {reasons}")
