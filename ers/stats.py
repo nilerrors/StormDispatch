@@ -23,6 +23,7 @@ from typing import Optional, Sequence
 from ers.belief_model import BeliefModel
 from ers.config import Config
 from ers.models import meets_deadline
+from ers.reposition import Move
 from ers.state import IncidentRecord, StartedAssignment
 
 
@@ -42,6 +43,8 @@ class Statistics:
     largest_team: int = 0
     teammate_wait_total: float = 0.0            # seconds members spend on scene waiting for the last member
     average_release_delay: float = 0.0          # seconds between an incident's timestamp and its release
+    moves: int = 0                              # repositioning trips
+    move_time_total: float = 0.0                # seconds of driving spent on repositioning trips
 
 
 def mean_or_zero(values: Sequence[float]) -> float:
@@ -69,7 +72,7 @@ def uses_relaxed_road(path: Sequence[str], beliefs: BeliefModel, config: Config)
 
 
 def compute_statistics(started: Sequence[StartedAssignment], records: dict[str, IncidentRecord],
-                       beliefs: BeliefModel, config: Config) -> Statistics:
+                       beliefs: BeliefModel, config: Config, moves: Sequence[Move] = ()) -> Statistics:
     total = len(records)
     arrivals = team_arrivals(started)
     sizes = team_sizes(started)
@@ -97,6 +100,8 @@ def compute_statistics(started: Sequence[StartedAssignment], records: dict[str, 
         teammate_wait_total=sum(arrivals[a.incident_id] - a.arrival for a in started),
         average_release_delay=mean_or_zero([r.released_at - r.incident.timestamp for r in records.values()
                                             if r.released_at is not None]),
+        moves=len(moves),
+        move_time_total=sum(m.arrival - m.start for m in moves),
     )
 
 
@@ -111,7 +116,10 @@ def parameter_text(config: Config) -> str:
             f"objective_order={config.objective_order}, "
             f"wait_tiebreak_latest_deadline={str(config.wait_tiebreak_latest_deadline).lower()}, "
             f"allow_teams={str(config.allow_teams).lower()}, max_team_options={config.max_team_options}, "
-            f"release_step={config.release_step:g}, day_end={config.day_end:g}")
+            f"release_step={config.release_step:g}, day_end={config.day_end:g}"
+            + (f", reposition={config.reposition}, critical_weight={config.critical_weight:g}, "
+               f"min_move_gain={config.min_move_gain:g}, max_move_time={config.max_move_time:g}"
+               if config.reposition != "off" else ""))
 
 
 def format_statistics(stats: Statistics, config: Config) -> str:
@@ -136,6 +144,8 @@ def format_statistics(stats: Statistics, config: Config) -> str:
     lines.append(f"* Incidents served by a team: {stats.team_incidents} (largest team: {stats.largest_team})")
     lines.append(f"* Total wait for teammates on scene: {stats.teammate_wait_total:.1f} s")
     lines.append(f"* Average release delay: {stats.average_release_delay:.1f} s (release_step {config.release_step:g} s)")
+    if config.reposition != "off":
+        lines.append(f"* Repositioning moves: {stats.moves} (total driving {stats.move_time_total:.1f} s)")
     if stats.unhandled_by_reason:
         reasons = ", ".join(f"{name}: {count}" for name, count in sorted(stats.unhandled_by_reason.items()))
         lines.append(f"* Unhandled reasons: {reasons}")

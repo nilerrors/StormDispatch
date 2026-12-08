@@ -27,7 +27,7 @@ from ers.demand import (DemandModel, DemandSpec, HistoricalMean, build_samples, 
 from ers.loading import load_scenario
 from ers.mlp import MLP, train
 from ers.models import Incident, Node
-from ers.zones import Zones, make_zones
+from ers.zones import city_fingerprint, make_zones
 
 
 def load_days(days_root: Path, split: str) -> tuple[list[list[Incident]], dict[str, Node]]:
@@ -84,7 +84,8 @@ def command_train(args: argparse.Namespace, argv: Sequence[str]) -> int:
     best, history = train(mlp, (x_train - mean) / std, y_train, (x_valid - mean) / std, y_valid,
                           learning_rate=args.learning_rate, epochs=args.epochs, batch_size=args.batch_size,
                           seed=args.seed, patience=args.patience)
-    model = DemandModel(best, mean, std, spec, zones, HistoricalMean(spec).fit(t_train, y_train).table)
+    model = DemandModel(best, mean, std, spec, zones, HistoricalMean(spec).fit(t_train, y_train).table,
+                        city_fingerprint(nodes))
     errors = comparison(model, x_valid, y_valid, t_valid)
 
     out = Path(args.out)
@@ -95,6 +96,7 @@ def command_train(args: argparse.Namespace, argv: Sequence[str]) -> int:
             "training_days": len(train_days), "validation_days": len(valid_days),
             "training_samples": len(x_train), "validation_samples": len(x_valid),
             "spec": {"grid": spec.grid, "horizon": spec.horizon, "day_end": spec.day_end},
+            "city_fingerprint": model.city,
             "sample_step": args.sample_step,
             "hyperparameters": {"hidden": args.hidden, "learning_rate": args.learning_rate, "epochs": args.epochs,
                                 "batch_size": args.batch_size, "patience": args.patience, "seed": args.seed},

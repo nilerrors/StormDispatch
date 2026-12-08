@@ -57,7 +57,7 @@ def test_readme_commands_point_to_existing_modules():
 
 def test_run_with_an_example_config(scenario1_path, tmp_path, capsys):
     # What: run.py accepts an example config file; the parameters line of statistics.txt shows its effect.
-    assert run.main([str(scenario1_path), "--config", str(ROOT / "configs" / "soft_deadlines.json"), "--output-dir", str(tmp_path)]) == 0
+    assert run.main([str(scenario1_path), "--config", str(ROOT / "configs" / "soft_deadlines.json"), "--output-dir", str(tmp_path), "--set", "reposition=off"]) == 0
     capsys.readouterr()
     assert "deadline_mode=soft" in (tmp_path / "statistics.txt").read_text()
 

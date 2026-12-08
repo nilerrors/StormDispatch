@@ -1,6 +1,6 @@
 {
   "command": "python -m experiments.train_demand train Generated --out models/demand_mlp.npz",
-  "git_commit": "e7ffa06",
+  "git_commit": "986d06d",
   "days_root": "Generated",
   "training_days": 96,
   "validation_days": 24,
@@ -11,6 +11,7 @@
     "horizon": 3600.0,
     "day_end": 43200.0
   },
+  "city_fingerprint": "842ed5eb4e140305",
   "sample_step": 600.0,
   "hyperparameters": {
     "hidden": 32,

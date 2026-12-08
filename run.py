@@ -17,7 +17,7 @@ from ers.config import load_config
 from ers.loading import load_scenario
 from ers.models import Scenario
 from ers.pipeline import plan_generated_day, plan_scenario
-from ers.plan_io import load_plan_json, write_plan
+from ers.plan_io import load_plan_json, write_moves, write_plan
 from ers.stats import compute_statistics, format_statistics, write_statistics
 from ers.validator import validate
 
@@ -91,14 +91,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     output = Path(config.output_dir)
     output.mkdir(parents=True, exist_ok=True)
     plan_path, statistics_path = output / "plan.json", output / "statistics.txt"
+    moves_path = output / "repositions.json"
     write_plan(plan_path, result.started)
-    statistics_text = format_statistics(compute_statistics(result.started, result.records, beliefs, config), config)
+    statistics_text = format_statistics(
+        compute_statistics(result.started, result.records, beliefs, config, result.moves), config)
     write_statistics(statistics_path, statistics_text)
-    print(f"Wrote {plan_path} and {statistics_path}")
+    written = [plan_path, statistics_path]
+    if config.reposition != "off":
+        write_moves(moves_path, result.moves)
+        written.append(moves_path)
+    print(f"Wrote {', '.join(str(p) for p in written)}")
     print(statistics_text, end="")
 
     if config.validate_after_run:
-        report = validate(scenario, beliefs, load_plan_json(plan_path), statistics_path.read_text(encoding="utf-8"), config)
+        moves_json = load_plan_json(moves_path) if config.reposition != "off" else None
+        report = validate(scenario, beliefs, load_plan_json(plan_path), statistics_path.read_text(encoding="utf-8"),
+                          config, moves_json)
         print("\n".join(report.format_lines()))
         if not report.ok:
             return 2

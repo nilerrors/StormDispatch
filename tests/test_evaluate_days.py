@@ -1,5 +1,8 @@
 """experiments/evaluate_days.py: runs many days exactly like run.py and keeps every output.
 
+The Assignment 1 scenarios are another city than the one the demand model was trained on, so these runs are
+without repositioning.
+
 The days root is built from the Assignment 1 scenarios in tests/data, with a splits.csv like the generator writes.
 """
 import csv
@@ -31,7 +34,7 @@ def test_days_of_a_split_follow_splits_csv(days_root):
 
 def test_run_keeps_every_output_and_summarises(days_root, tmp_path):
     results = tmp_path / "results"
-    assert main([str(days_root), "--split", "evaluation", "--label", "base", "--results-dir", str(results)]) == 0
+    assert main([str(days_root), "--split", "evaluation", "--label", "base", "--results-dir", str(results), "--set", "reposition=off"]) == 0
     run = results / "base"
     for name in ("Scenario2", "Scenario3"):
         assert (run / name / "plan.json").is_file() and (run / name / "statistics.txt").is_file()
@@ -46,7 +49,7 @@ def test_run_keeps_every_output_and_summarises(days_root, tmp_path):
 def test_the_files_of_a_day_equal_run_py(days_root, tmp_path):
     from run import main as run_main
     results = tmp_path / "results"
-    main([str(days_root), "--split", "validation", "--label", "base", "--results-dir", str(results)])
-    run_main([str(days_root / "Scenario1"), "--output-dir", str(tmp_path / "single")])
+    main([str(days_root), "--split", "validation", "--label", "base", "--results-dir", str(results), "--set", "reposition=off"])
+    run_main([str(days_root / "Scenario1"), "--output-dir", str(tmp_path / "single"), "--set", "reposition=off"])
     for name in ("plan.json", "statistics.txt"):
         assert (results / "base" / "Scenario1" / name).read_text() == (tmp_path / "single" / name).read_text()

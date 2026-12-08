@@ -8,7 +8,8 @@ days_root is a folder written by incident_generator.py in batch mode (Scenario1,
 For every day of the chosen split this does exactly what run.py does (same planner, same plan.json and statistics.txt,
 same validator) and writes:
 
-    results/<label>/<ScenarioN>/plan.json, statistics.txt   the outputs of that day
+    results/<label>/<ScenarioN>/plan.json, statistics.txt   the outputs of that day (and repositions.json when
+                                                            repositioning is on)
     results/<label>/days.csv                                one row per day: every statistic, per priority, runtime
     results/<label>/summary.txt                             mean, standard deviation, min and max over the days,
                                                             plus the command, configuration and git commit
@@ -33,7 +34,7 @@ from ers.config import Config, load_config
 from ers.loading import load_scenario
 from ers.models import meets_deadline
 from ers.pipeline import plan_scenario
-from ers.plan_io import load_plan_json, write_plan
+from ers.plan_io import load_plan_json, write_moves, write_plan
 from ers.stats import compute_statistics, format_statistics, parameter_text, team_arrivals, write_statistics
 from ers.validator import validate
 
@@ -42,7 +43,7 @@ REASONS = ("NO_CAPABLE", "NO_ROUTE", "DEADLINE", "OFF_DUTY")
 
 # Columns summarised over the days in summary.txt (all columns are in days.csv).
 SUMMARY_COLUMNS = ("incidents", "handled", "deadlines_met_percent", "average_response_time", "responders_used",
-                   "team_incidents", "teammate_wait_total", "average_release_delay",
+                   "team_incidents", "teammate_wait_total", "average_release_delay", "moves", "move_time_total",
                    *(f"met_percent_{p}" for p in PRIORITIES), *(f"unhandled_{r}" for r in REASONS), "runtime_s")
 
 
@@ -86,9 +87,14 @@ def run_day(day_dir: Path, out_dir: Path, config: Config) -> tuple[dict[str, Any
     out_dir.mkdir(parents=True, exist_ok=True)
     plan_path, statistics_path = out_dir / "plan.json", out_dir / "statistics.txt"
     write_plan(plan_path, result.started)
-    day_stats = compute_statistics(result.started, result.records, beliefs, config)
+    day_stats = compute_statistics(result.started, result.records, beliefs, config, result.moves)
     write_statistics(statistics_path, format_statistics(day_stats, config))
-    report = validate(scenario, beliefs, load_plan_json(plan_path), statistics_path.read_text(encoding="utf-8"), config)
+    moves_json = None
+    if config.reposition != "off":
+        write_moves(out_dir / "repositions.json", result.moves)
+        moves_json = load_plan_json(out_dir / "repositions.json")
+    report = validate(scenario, beliefs, load_plan_json(plan_path), statistics_path.read_text(encoding="utf-8"),
+                      config, moves_json)
 
     values = asdict(day_stats)
     reasons = values.pop("unhandled_by_reason")

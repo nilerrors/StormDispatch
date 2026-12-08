@@ -23,7 +23,7 @@ def test_run_writes_both_files_and_output_is_reproducible(scenario1_path, tmp_pa
     # By hand: open the files; the number of plan entries equals the "incidents handled" line (6 in Scenario 1 with the
     #   default traffic effect, because I7 is unhandled; see the simulation test).
     for name in ("first", "second"):
-        assert run.main([str(scenario1_path), "--output-dir", str(tmp_path / name)]) == 0
+        assert run.main([str(scenario1_path), "--output-dir", str(tmp_path / name), "--set", "reposition=off"]) == 0
     output = capsys.readouterr().out
     assert "Validation: OK" in output
     first, second = tmp_path / "first", tmp_path / "second"

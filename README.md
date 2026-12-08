@@ -34,6 +34,14 @@ environment variable `ERS_SCENARIOS_DIR`).
 python run.py Scenarios/Scenario1
 ```
 
+By default the system repositions idle responders with the trained demand predictor (see Demand predictor below).
+That model belongs to the Assignment 2 city: for a scenario of another city, such as the Assignment 1 scenarios in
+`tests/data/`, run without repositioning:
+
+```
+python run.py tests/data/Scenario1 --config configs/no_reposition.json
+```
+
 A generated day can also run without writing a folder: the incidents then come straight from the supplied
 `IncidentGenerator` (scenario_dir is the city folder; `--generator-dir` defaults to its parent, the repository root):
 
@@ -45,8 +53,8 @@ A scenario folder contains `city_graph.json`, `responders.csv`, `incidents.csv`,
 `observed_traffic.csv`, `road_probabilities.json` and `traffic_probabilities.json`, and optionally `shifts.csv`
 (`responder_id,shift_start,shift_end`, on-duty intervals [start, end) in seconds; without it every responder is
 always on duty). Running `run.py` writes
-`plan.json` and `statistics.txt` (to the current folder, or to `--output-dir`), prints the statistics, and then
-checks the plan with an independent validator.
+`plan.json`, `statistics.txt` and, with repositioning, `repositions.json` (to the current folder, or to
+`--output-dir`), prints the statistics, and then checks the plan with an independent validator.
 
 | Option | Meaning |
 |---|---|
@@ -93,8 +101,10 @@ on. Definitions:
 Every parameter lives in `ers/config.py`. Values come from the defaults, then from a JSON file (`--config`), then from
 `--set` overrides (later wins). Invalid values stop the run with a message. Examples are in `configs/`:
 `default.json` (all defaults), `soft_deadlines.json`, `no_traffic_effect.json`, `no_relaxation_on_late_routes.json`,
-`priority_major.json`, `pricing_free_flow.json`, `pricing_expected_all.json` and `single_responder_only.json`
-(no teams: the single-responder baseline for multi-skill incidents).
+`priority_major.json`, `pricing_free_flow.json`, `pricing_expected_all.json`, `single_responder_only.json`
+(no teams: the single-responder baseline for multi-skill incidents), `no_reposition.json` (the baseline: no
+repositioning; also needed for scenarios of another city) and `reposition_historical.json` (repositioning with the
+historical lookup table, the ablation).
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -115,6 +125,11 @@ Every parameter lives in `ers/config.py`. Values come from the defaults, then fr
 | `max_team_options` | `5` | multi-member teams kept per incident after ranking (single responders are always kept) |
 | `release_step` | `60` | seconds between release checks: an incident is seen at most this long after its timestamp |
 | `day_end` | `43200` | last release check (12 hours); a run stops after it once nothing is open. A later incident is an error |
+| `reposition` | `mlp` | move idle responders towards predicted demand: `mlp` (the trained predictor), `historical` (its lookup table, the ablation) or `off` (the baseline) |
+| `demand_model` | `models/demand_mlp.npz` | the trained predictor, written by `experiments/train_demand.py` |
+| `critical_weight` | `3.0` | zone pressure = predicted incidents + this weight times predicted Critical incidents |
+| `min_move_gain` | `2.0` | a responder moves only if the predicted incidents per responder gain at least this much |
+| `max_move_time` | `600` | seconds: the longest trip a move may take |
 | `risk_flag_threshold` | `0.2` | validator risk summary: roads with reports above this P(Blocked) are flagged |
 | `validate_after_run` | `true` | run the validator after `run.py` |
 | `output_dir` | `.` | where the output files go |
@@ -156,7 +171,9 @@ source (a replayed `incidents.csv` or the live generator) for released incidents
 | `ers/allocation.py` | constraint satisfaction problem solved by backtracking search |
 | `ers/planner.py`, `simulation.py`, `pipeline.py` | one decision moment, the event loop, the full pipeline |
 | `ers/plan_io.py`, `stats.py` | `plan.json` and `statistics.txt` |
-| `ers/validator.py` | independent plan validator |
+| `ers/validator.py` | independent plan validator (plan.json, and repositions.json when given) |
+| `ers/zones.py`, `demand.py`, `mlp.py` | zones, demand features and targets, the neural network (numpy) |
+| `ers/reposition.py` | moving idle responders towards predicted demand |
 
 ## Course algorithms used
 
@@ -209,12 +226,32 @@ and validation errors). `report` gives the errors of the frozen model on other d
 simple predictors: the zone's count in the last hour, its rate so far today, and its mean at that hour over the
 training days.
 
+The prediction drives one decision: repositioning (`ers/reposition.py`, on by default).
+After every decision moment, a responder that is free, on duty and not chosen for an incident may move to the anchor
+node of another zone (the node nearest the zone's centre). Each zone has a pressure: predicted incidents plus
+`critical_weight` times predicted Critical incidents in the next hour. A responder moves when the pressure per on-duty
+responder in the other zone, counting itself, exceeds that of its own zone by at least `min_move_gain`, the trip takes
+at most `max_move_time` and fits in its shift. A move is a trip like any other: the responder is busy until it arrives.
+Moves are written to `repositions.json` (`responder_id`, `path`, `time`), because `plan.json` holds responder-incident
+assignments only; the validator replays both files together (`python -m ers.validator DAY plan.json --moves
+repositions.json`). With `reposition` off (`configs/no_reposition.json`) the system is the baseline: no file, and the
+same plan as the `baseline` tag.
+
+The model file stores a fingerprint of the city it was trained on (node ids and coordinates). Loading it for another
+city stops with an error, because its zones and demand patterns would not apply there.
+
+```
+python -m experiments.evaluate_days Evaluation --split evaluation --label baseline --config configs/no_reposition.json
+python -m experiments.evaluate_days Evaluation --split evaluation --label reposition_mlp
+python -m experiments.evaluate_days Evaluation --split evaluation --label reposition_historical --config configs/reposition_historical.json
+```
+
 ## Tests, validation and evaluation
 
 ```
 pytest                                                   # unit, integration, property and no-future tests
 python -m ers.validator Scenarios/Scenario1 plan.json --stats statistics.txt
-python -m experiments.evaluate_days Evaluation --split evaluation --label baseline
+python -m experiments.evaluate_days Evaluation --split evaluation --label reposition_mlp
 ```
 
 `experiments/evaluate_days.py` runs every day of one split exactly like `run.py` (same planner, files and validator)
@@ -246,7 +283,8 @@ python -m experiments.evaluate_days Generated --split validation --label step15 
 - Team scheduling is a simple rule: every member leaves as early as it can, and a member whose shift does not fit moves
   to its next shift. Members can therefore wait on scene for a teammate.
 - Incidents are seen up to `release_step` seconds late; tight deadlines suffer from a coarse step.
-- An idle responder stays where it finished its last job; there is no repositioning.
+- Repositioning only moves idle responders; it cannot help when every responder with the needed skills is busy.
+  Moves are not interrupted: a responder on its way to an anchor is unavailable until it arrives.
 
 ## Repository layout
 

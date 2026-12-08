@@ -13,6 +13,12 @@ Codes
   V11 road at or above the highest exclusion level
   V12 late arrival (hard mode)   V13 statistics.txt disagrees with the recomputation
   V14 a job does not fit inside one shift of the responder (departure until team arrival + duration)
+  V15 repositions.json: not a list, malformed entry, unknown responder, or a path of fewer than two nodes
+
+Repositioning moves (repositions.json, optional) are trips without an incident. They are replayed together with the
+plan entries, in time order per responder: a move must start where the responder is (V07) and when it is free (V10),
+use existing roads (V05, V06, V11) and fit inside one shift (V14). The responder is then at the move's last node,
+and free from the move's arrival.
 
 Teams: the entries that share an incident_id form its team. Work starts when the last member arrives, so the
 incident's arrival is the latest member arrival. Replay is done in two passes: pass 1 checks every entry's path
@@ -39,6 +45,7 @@ from ers.models import Incident, Responder, Scenario, meets_deadline
 from ers.shifts import ALWAYS_ON_DUTY, Shifts, fits_in_shift
 
 REQUIRED_KEYS = {"responder_id", "incident_id", "path", "time"}
+MOVE_KEYS = {"responder_id", "path", "time"}
 
 
 @dataclass(frozen=True)
@@ -74,6 +81,7 @@ class ValidationReport:
     warnings: list[Finding] = field(default_factory=list)
     risks: list[RiskEntry] = field(default_factory=list)
     arrivals: dict[str, float] = field(default_factory=dict)      # incident id to recomputed arrival time
+    move_arrivals: dict[int, float] = field(default_factory=dict) # repositions.json index to recomputed arrival
     recomputed: Recomputed = field(default_factory=Recomputed)
 
     @property
@@ -206,11 +214,49 @@ def entry_order(item: tuple[int, dict[str, Any]]) -> tuple[float, int]:
     return (item[1]["time"], item[0])
 
 
-def replay_paths(responder: Responder, items: list[tuple[int, dict[str, Any]]], incidents: dict[str, Incident],
-                 scenario: Scenario, beliefs: BeliefModel, config: Config, report: ValidationReport) -> None:
-    """Pass 1: check every entry of one responder except its free time; keep the latest arrival per incident."""
+def timeline(items: list[tuple[int, dict[str, Any]]],
+             moves: list[tuple[int, dict[str, Any]]]) -> list[tuple[str, int, dict[str, Any]]]:
+    """Plan entries ("job") and moves ("move") of one responder in time order."""
+    events = [(entry["time"], 0, index, "job", entry) for index, entry in items]
+    events += [(move["time"], 1, index, "move", move) for index, move in moves]
+    return [(kind, index, entry) for _, _, index, kind, entry in sorted(events, key=lambda e: e[:3])]
+
+
+def check_move(index: int, move: dict[str, Any], responder: Responder, position: str, scenario: Scenario,
+               beliefs: BeliefModel, config: Config, report: ValidationReport) -> Optional[float]:
+    """Path checks of one move (V05, V06, V07, V11). Returns its arrival."""
+    label = f"{responder.id} move {index}"
+    path = move["path"]
+    unknown_message, hop_message = path_shape_problems(path, scenario)
+    if unknown_message:
+        report.error("V05", f"{label}: {unknown_message}")
+    if hop_message:
+        report.error("V06", f"{label}: {hop_message}")
+    if path and path[0] != position:
+        report.error("V07", f"{label}: path starts at {path[0]} but {responder.id} is at {position}")
+    if unknown_message or hop_message:
+        return None
+    travel = 0.0
+    for hop in zip(path, path[1:]):
+        travel += beliefs.edge_time(hop)
+        if beliefs.p_blocked(hop) >= config.threshold_levels[-1]:
+            report.error("V11", f"{label}: road {hop[0]} to {hop[1]} has P(Blocked) {beliefs.p_blocked(hop):.3f}")
+    return move["time"] + travel
+
+
+def replay_paths(responder: Responder, items: list[tuple[int, dict[str, Any]]], moves: list[tuple[int, dict[str, Any]]],
+                 incidents: dict[str, Incident], scenario: Scenario, beliefs: BeliefModel, config: Config,
+                 report: ValidationReport) -> None:
+    """Pass 1: check every entry and move of one responder except its free time; keep the latest arrival per
+    incident and the arrival of every move."""
     position: str = responder.start_location
-    for _, entry in sorted(items, key=entry_order):
+    for kind, index, entry in timeline(items, moves):
+        if kind == "move":
+            arrival = check_move(index, entry, responder, position, scenario, beliefs, config, report)
+            if arrival is not None:
+                report.move_arrivals[index] = arrival
+            position = entry["path"][-1] if entry["path"] else position
+            continue
         incident = incidents[entry["incident_id"]]
         arrival = check_entry(entry, responder, incident, position, scenario, beliefs, config, report)
         if arrival is not None:
@@ -218,23 +264,52 @@ def replay_paths(responder: Responder, items: list[tuple[int, dict[str, Any]]], 
         position = incident.location
 
 
-def replay_free_times(responder: Responder, items: list[tuple[int, dict[str, Any]]], incidents: dict[str, Incident],
+def replay_free_times(responder: Responder, items: list[tuple[int, dict[str, Any]]],
+                      moves: list[tuple[int, dict[str, Any]]], incidents: dict[str, Incident],
                       shifts: Shifts, config: Config, report: ValidationReport) -> None:
-    """Pass 2: a responder may only leave once the work of its previous incident (team arrival + duration) is done
-    (V10), and every job must fit inside one of its shifts (V14)."""
+    """Pass 2: a responder may only leave once its previous trip is over: the work of its previous incident (team
+    arrival + duration) or its previous move (arrival) (V10). Every job and every move must fit inside one shift (V14)."""
     free: float = responder.time_until_available
-    for _, entry in sorted(items, key=entry_order):
-        incident = incidents[entry["incident_id"]]
+    for kind, index, entry in timeline(items, moves):
+        label = f"{responder.id} move {index}" if kind == "move" else f"{responder.id} to {entry['incident_id']}"
         if entry["time"] < free - config.deadline_tolerance:
-            report.error("V10", f"{responder.id} to {incident.id}: start {entry['time']} is before the responder "
-                                f"is free at {free:.3f}")
+            report.error("V10", f"{label}: start {entry['time']} is before the responder is free at {free:.3f}")
+        if kind == "move":
+            arrival = report.move_arrivals.get(index)
+            if arrival is not None and not fits_in_shift(shifts, entry["time"], arrival, config.deadline_tolerance):
+                report.error("V14", f"{label}: the move from {entry['time']} to {arrival:.3f} does not fit inside one shift")
+            free = arrival if arrival is not None else entry["time"]
+            continue
+        incident = incidents[entry["incident_id"]]
         team_arrival = report.arrivals.get(incident.id)
         if team_arrival is not None:
             done = team_arrival + incident.duration
             if not fits_in_shift(shifts, entry["time"], done, config.deadline_tolerance):
-                report.error("V14", f"{responder.id} to {incident.id}: the job from {entry['time']} to {done:.3f} "
-                                    f"does not fit inside one shift")
+                report.error("V14", f"{label}: the job from {entry['time']} to {done:.3f} does not fit inside one shift")
         free = team_arrival + incident.duration if team_arrival is not None else entry["time"]
+
+
+def usable_moves(moves_json: Any, scenario: Scenario, report: ValidationReport) -> list[tuple[int, dict[str, Any]]]:
+    """Moves from repositions.json that pass the schema (V15)."""
+    if moves_json is None:
+        return []
+    if not isinstance(moves_json, list):
+        report.error("V15", "repositions must be a list of entries")
+        return []
+    responder_ids = {responder.id for responder in scenario.responders}
+    usable = []
+    for index, move in enumerate(moves_json):
+        if not isinstance(move, dict) or set(move) != MOVE_KEYS:
+            report.error("V15", f"move {index}: keys must be exactly {sorted(MOVE_KEYS)}")
+            continue
+        path, time = move["path"], move["time"]
+        if (move["responder_id"] not in responder_ids or not isinstance(path, list) or len(path) < 2
+                or not all(isinstance(node, str) for node in path) or isinstance(time, bool)
+                or not isinstance(time, (int, float)) or not math.isfinite(time) or time < 0):
+            report.error("V15", f"move {index}: unknown responder, a path of fewer than two nodes, or a bad time")
+            continue
+        usable.append((index, move))
+    return usable
 
 
 def check_team_skills(usable: list[tuple[int, dict[str, Any]]], incidents: dict[str, Incident],
@@ -334,19 +409,25 @@ def compare_statistics(text: str, report: ValidationReport) -> None:
 
 
 def validate(scenario: Scenario, beliefs: BeliefModel, plan_json: Any, statistics_text: Optional[str],
-             config: Config) -> ValidationReport:
+             config: Config, moves_json: Any = None) -> ValidationReport:
+    """Check plan.json (and repositions.json when given) against the scenario."""
     report = ValidationReport()
     usable = usable_entries(plan_json, scenario, report)
+    moves = usable_moves(moves_json, scenario, report)
     incidents = {incident.id: incident for incident in scenario.incidents}
     responders = {responder.id: responder for responder in scenario.responders}
     by_responder: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    moves_of: dict[str, list[tuple[int, dict[str, Any]]]] = {}
     for index, entry in usable:
         by_responder.setdefault(entry["responder_id"], []).append((index, entry))
-    for responder_id, items in by_responder.items():
-        replay_paths(responders[responder_id], items, incidents, scenario, beliefs, config, report)
-    for responder_id, items in by_responder.items():
-        replay_free_times(responders[responder_id], items, incidents,
-                          scenario.shifts.get(responder_id, ALWAYS_ON_DUTY), config, report)
+    for index, move in moves:
+        moves_of.setdefault(move["responder_id"], []).append((index, move))
+    for responder_id in sorted(set(by_responder) | set(moves_of)):
+        replay_paths(responders[responder_id], by_responder.get(responder_id, []), moves_of.get(responder_id, []),
+                     incidents, scenario, beliefs, config, report)
+    for responder_id in sorted(set(by_responder) | set(moves_of)):
+        replay_free_times(responders[responder_id], by_responder.get(responder_id, []), moves_of.get(responder_id, []),
+                          incidents, scenario.shifts.get(responder_id, ALWAYS_ON_DUTY), config, report)
     check_team_skills(usable, incidents, responders, report)
     recompute_statistics(usable, incidents, config, report)
     if statistics_text is not None:
@@ -359,6 +440,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("scenario_dir")
     parser.add_argument("plan")
     parser.add_argument("--stats", default=None, help="statistics.txt to compare with the recomputation")
+    parser.add_argument("--moves", default=None, help="repositions.json, when the plan was made with repositioning")
     parser.add_argument("--config", default=None)
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
     args = parser.parse_args(argv)
@@ -368,10 +450,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         with open(args.plan, encoding="utf-8") as handle:
             plan_json = json.load(handle)
         statistics_text = Path(args.stats).read_text(encoding="utf-8") if args.stats else None
+        moves_json = json.loads(Path(args.moves).read_text(encoding="utf-8")) if args.moves else None
     except (ValueError, OSError) as error:   # json.JSONDecodeError is a ValueError
         print(f"Error: {error}", file=sys.stderr)
         return 1
-    report = validate(scenario, BeliefModel(scenario, config), plan_json, statistics_text, config)
+    report = validate(scenario, BeliefModel(scenario, config), plan_json, statistics_text, config, moves_json)
     print("\n".join(report.format_lines()))
     return 0 if report.ok else 1
 

@@ -166,7 +166,7 @@ def test_validator_does_not_import_the_planning_modules():
 def test_validator_command_line(scenario1_path, tmp_path, capsys):
     # What: python -m ers.validator accepts a good plan and rejects a hand-edited one with exit code 1.
     # By hand: open plan.json and change the first node of an entry; V07 is reported.
-    assert run.main([str(scenario1_path), "--output-dir", str(tmp_path)]) == 0
+    assert run.main([str(scenario1_path), "--output-dir", str(tmp_path), "--set", "reposition=off"]) == 0
     capsys.readouterr()
     assert validator.main([str(scenario1_path), str(tmp_path / "plan.json"), "--stats", str(tmp_path / "statistics.txt")]) == 0
     plan = json.loads((tmp_path / "plan.json").read_text())

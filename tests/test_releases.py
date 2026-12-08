@@ -91,7 +91,7 @@ def test_tight_deadlines_suffer_from_a_coarse_step(scenario2):
     #   (appears at 20, deadline 60) and I12 (appears at 60, deadline 90) can no longer be reached in time; with a
     #   10 s step every Scenario 2 incident is released at its timestamp and both are served.
     def unhandled(step):
-        outcome = plan_scenario(scenario2, Config(release_step=step))
+        outcome = plan_scenario(scenario2, Config(release_step=step, reposition="off"))
         return sorted(iid for iid, r in outcome.result.records.items() if r.unhandled_reason is not None)
     assert unhandled(60.0) == ["I12", "I8"]
     assert unhandled(10.0) == []
@@ -141,7 +141,7 @@ def test_csv_replay_and_live_generator_give_the_same_day(tmp_path):
     import incident_generator
     day = dict(seed=7, day=0, split="validation", demand_scale=0.3)
     incident_generator.write_scenario(tmp_path / "day", city=folder / "city", **day)
-    config = Config()
+    config = Config(reposition="off")     # the same rule for both; repositioning is tested in test_reposition.py
     replayed = plan_scenario(load_scenario(tmp_path / "day"), config)
     live, played = plan_generated_day(load_scenario(folder / "city", with_incidents=False),
                                       incident_generator.IncidentGenerator(city=folder / "city", **day), config)

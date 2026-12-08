@@ -29,7 +29,7 @@ import numpy as np
 
 from ers.mlp import MLP, load_npz, save_npz
 from ers.models import Incident, Node
-from ers.zones import Zones, make_zones
+from ers.zones import Zones, city_fingerprint, make_zones
 
 PRIORITIES = ("Critical", "High", "Medium", "Low")
 HOUR = 3600.0
@@ -170,6 +170,7 @@ class DemandModel:
     spec: DemandSpec
     zones: Zones
     historical: np.ndarray          # hours x outputs: HistoricalMean.table
+    city: str                       # city_fingerprint of the nodes it was trained on
 
     def normalise(self, x: np.ndarray) -> np.ndarray:
         return (x - self.mean) / self.std
@@ -186,13 +187,21 @@ class DemandModel:
         return y[:self.zones.count], y[self.zones.count:]
 
     def save(self, path: Path) -> None:
-        save_npz(path, self.mlp, mean=self.mean, std=self.std, spec=self.spec.as_array(), historical=self.historical)
+        save_npz(path, self.mlp, mean=self.mean, std=self.std, spec=self.spec.as_array(), historical=self.historical,
+                 city=np.array(self.city))
 
     @classmethod
     def load(cls, path: Path, nodes: dict[str, Node]) -> "DemandModel":
+        """Load a trained model for this city. Refuses a model trained on another city (other nodes or coordinates)."""
         mlp, arrays = load_npz(path)
+        if "city" not in arrays:
+            raise ValueError(f"{path} has no city fingerprint; train it again with experiments/train_demand.py")
+        city = str(arrays["city"])
+        if city != city_fingerprint(nodes):
+            raise ValueError(f"{path} was trained on another city than this scenario; run without repositioning "
+                             f"(--config configs/no_reposition.json) or train a model for this city")
         spec = DemandSpec.from_array(arrays["spec"])
-        return cls(mlp, arrays["mean"], arrays["std"], spec, make_zones(nodes, spec.grid), arrays["historical"])
+        return cls(mlp, arrays["mean"], arrays["std"], spec, make_zones(nodes, spec.grid), arrays["historical"], city)
 
 
 def normalisation(x_train: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

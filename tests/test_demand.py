@@ -16,7 +16,7 @@ from ers.demand import (DemandModel, DemandSpec, HistoricalMean, build_samples, 
                         normalisation, simple_predictions, targets)
 from ers.mlp import MLP, train
 from ers.models import Incident, Node
-from ers.zones import make_zones
+from ers.zones import city_fingerprint, make_zones
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -127,7 +127,8 @@ def test_model_file_round_trip(tmp_path):
     zones = make_zones(NODES, 2)
     x = np.random.default_rng(0).normal(size=(10, len(feature_names(zones, SPEC))))
     mean, std = normalisation(x)
-    model = DemandModel(MLP(x.shape[1], 4, 8, seed=0), mean, std, SPEC, zones, np.ones((SPEC.hours, 8)))
+    model = DemandModel(MLP(x.shape[1], 4, 8, seed=0), mean, std, SPEC, zones, np.ones((SPEC.hours, 8)),
+                        city_fingerprint(NODES))
     model.save(tmp_path / "m.npz")
     loaded = DemandModel.load(tmp_path / "m.npz", NODES)
     released = [incident("I1", "SW", 100.0)]
@@ -135,6 +136,18 @@ def test_model_file_round_trip(tmp_path):
         np.testing.assert_allclose(got, expected)
     assert loaded.spec == SPEC and loaded.zones == zones
     assert all(value >= 0 for part in loaded.predict(3600.0, released) for value in part)   # counts: clipped at 0
+
+
+def test_a_model_is_refused_for_another_city(tmp_path):
+    # What: a model trained on one city must not run on another one, where its zones would mean something else.
+    zones = make_zones(NODES, 2)
+    n_in = len(feature_names(zones, SPEC))
+    model = DemandModel(MLP(n_in, 4, 8, seed=0), np.zeros(n_in), np.ones(n_in), SPEC, zones,
+                        np.ones((SPEC.hours, 8)), city_fingerprint(NODES))
+    model.save(tmp_path / "m.npz")
+    moved = dict(NODES, NE=Node("NE", "NE", 100, 101, "normal"))       # one node moved by 1 m
+    with pytest.raises(ValueError, match="another city"):
+        DemandModel.load(tmp_path / "m.npz", moved)
 
 
 # ---------------------------------------------------------------- the training script

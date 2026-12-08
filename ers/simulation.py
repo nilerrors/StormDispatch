@@ -23,9 +23,11 @@ from ers.config import Config
 from ers.models import Incident, Scenario
 from ers.planner import Decision, decide
 from ers.releases import CsvReplay, IncidentSource
+from ers.reposition import DemandFunction, Move, plan_moves
 from ers.routing import RouteOracle
 from ers.shifts import ALWAYS_ON_DUTY, next_shift_start
 from ers.state import IncidentRecord, IncidentState, ResponderState, StartedAssignment
+from ers.zones import Zones
 
 OPEN_STATES = (IncidentState.PENDING, IncidentState.ASSIGNED_NOT_STARTED)
 
@@ -48,6 +50,14 @@ class SimulationResult:
     started: list[StartedAssignment] = field(default_factory=list)
     records: dict[str, IncidentRecord] = field(default_factory=dict)
     moments: list[Moment] = field(default_factory=list)
+    moves: list[Move] = field(default_factory=list)     # repositioning trips (empty when reposition is off)
+
+
+@dataclass(frozen=True)
+class Repositioning:
+    """What the simulation needs to move idle responders: a demand function and the zones it predicts for."""
+    demand: DemandFunction
+    zones: Zones
 
 
 def initial_responder_states(planning_scenario: Scenario) -> dict[str, ResponderState]:
@@ -109,8 +119,10 @@ def next_clock(t: float, config: Config, records: dict[str, IncidentRecord],
 
 
 def run_simulation(incidents: Sequence[Incident] | IncidentSource, planning_scenario: Scenario, oracle: RouteOracle,
-                   config: Config) -> SimulationResult:
-    """Run one day. incidents is a source with release_until (ers/releases.py) or a plain list, replayed as CSV."""
+                   config: Config, repositioning: Optional[Repositioning] = None) -> SimulationResult:
+    """Run one day. incidents is a source with release_until (ers/releases.py) or a plain list, replayed as CSV.
+    With repositioning, idle responders may move after each decision (ers/reposition.py); it only sees released
+    incidents, like the planner."""
     if planning_scenario.incidents:
         raise ValueError("the planning scenario must not contain incidents; use scenario.without_incidents()")
     source: IncidentSource = incidents if hasattr(incidents, "release_until") else CsvReplay(incidents)
@@ -123,14 +135,20 @@ def run_simulation(incidents: Sequence[Incident] | IncidentSource, planning_scen
                 raise ValueError(f"incident {incident.id} was released twice")
             result.records[incident.id] = IncidentRecord(incident, released_at=t)
         open_list = open_incidents(result.records)
+        committed: set[str] = set()
         if open_list:
             decision = decide(t, open_list, list(responders.values()), oracle, config)
+            committed = {member for option in decision.chosen.values() for member in option.members}
             result.moments.append(Moment(
                 t, tuple(sorted(i.id for i in open_list)),
                 {iid: (opt.label, opt.start) for iid, opt in decision.chosen.items()},
                 decision.waiting, dict(decision.unhandled), tuple(responders.values()),
                 decision.mode, decision.visited))
             apply_decision(t, decision, result.records, responders, result)
+        if repositioning is not None and t <= config.day_end:
+            released = [record.incident for record in result.records.values()]
+            result.moves += plan_moves(t, responders, committed, released, repositioning.demand,
+                                       repositioning.zones, oracle, config)
         t = next_clock(t, config, result.records, responders)
     if source.unreleased():
         raise ValueError(f"{source.unreleased()} incidents have a timestamp after day_end ({config.day_end} s); "

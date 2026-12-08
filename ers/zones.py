@@ -9,6 +9,7 @@ A repositioned responder waits at an anchor.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 from dataclasses import dataclass
 
@@ -49,3 +50,10 @@ def make_zones(nodes: dict[str, Node], grid: int) -> Zones:
         members = sorted(node_id for node_id, z in of_node.items() if z == zone)
         anchors.append(min(members, key=lambda n: (math.dist((nodes[n].x, nodes[n].y), centre), n)) if members else "")
     return Zones(grid, of_node, tuple(anchors))
+
+
+def city_fingerprint(nodes: dict[str, Node]) -> str:
+    """A short hash of the node ids and coordinates. A demand model stores the fingerprint of the city it was trained
+    on, so it is never used for another city, where its zones would mean something else."""
+    text = ";".join(f"{node_id}:{nodes[node_id].x!r}:{nodes[node_id].y!r}" for node_id in sorted(nodes))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
