@@ -7,8 +7,8 @@ Practicum project for Artificial Intelligence (University of Antwerp).
 
 ## Requirements and installation
 
-Python 3.9 or newer (tested with 3.12). The system itself uses only the standard library. pytest 7 or newer is
-needed to run the tests.
+Python 3.9 or newer (tested with 3.12). The planner uses only the standard library; the demand predictor (the
+learning component) uses numpy. pytest 7 or newer is needed to run the tests.
 
 ```
 python -m venv .venv
@@ -189,6 +189,26 @@ source (a replayed `incidents.csv` or the live generator) for released incidents
   team members win; exact ties go to the lowest member ids.
 - Incidents are unknown until released. The planner receives no incident list, and a test deletes later incidents to prove that earlier decisions do not change.
 
+## Demand predictor (learning component)
+
+A small neural network (`ers/mlp.py`, one hidden layer, written in numpy) predicts for every zone how many incidents,
+and how many Critical incidents, will appear in the next hour (`ers/demand.py`). Zones are a 4 x 4 grid over the node
+coordinates (`ers/zones.py`). The inputs use only incidents released up to that moment: hour of the day, and per zone
+the counts of the last 30 and 60 minutes, today's rate and the Critical counts.
+
+```
+python -m experiments.train_demand train Generated --out models/demand_mlp.npz
+python -m experiments.train_demand report models/demand_mlp.npz Evaluation --split evaluation
+```
+
+`train` builds samples every 10 minutes of the 96 training days, normalises the inputs with the training mean and
+standard deviation, trains with mini-batch gradient descent on the quadratic loss, and keeps the epoch with the lowest
+loss on the 24 validation days (early stopping). It writes `models/demand_mlp.npz` (weights, normalisation, settings,
+and the historical lookup table) and `models/demand_mlp.json` (command, git commit, hyperparameters, training history
+and validation errors). `report` gives the errors of the frozen model on other days. Both compare the network with three
+simple predictors: the zone's count in the last hour, its rate so far today, and its mean at that hour over the
+training days.
+
 ## Tests, validation and evaluation
 
 ```
@@ -234,11 +254,12 @@ python -m experiments.evaluate_days Generated --split validation --label step15 
 run.py                 entry point
 ers/                   the system
 configs/               example configuration files
-experiments/           evaluate_days.py: run many generated days and summarise (results go to results/)
+experiments/           evaluate_days.py: run many generated days; train_demand.py: train and check the predictor
+models/                the trained demand predictor (demand_mlp.npz) and its training record (demand_mlp.json)
 city/                  the fixed Assignment 2 city (graph, responders, shifts, road inputs)
 incident_generator.py  supplied incident generator (with demand_process.py; see GENERATOR_README.md)
 tests/                 tests (baselines.py holds the greedy baseline used for comparison)
 tests/data/            the Assignment 1 scenarios used by the tests
-requirements.txt       pytest
+requirements.txt       numpy, pytest
 ```
 
