@@ -21,7 +21,7 @@ fixed city (`city/`) are in the repository root. Generated days are not committe
 always reproduce the same incidents.
 
 ```
-python incident_generator.py --seed 42 --training 96 --validation 24 --output Scenarios
+python incident_generator.py --seed 42 --training 96 --validation 24 --output Generated
 python incident_generator.py --seed 73 --evaluation 8 --output Evaluation
 ```
 
@@ -194,6 +194,18 @@ source (a replayed `incidents.csv` or the live generator) for released incidents
 ```
 pytest                                                   # unit, integration, property and no-future tests
 python -m ers.validator Scenarios/Scenario1 plan.json --stats statistics.txt
+python -m experiments.evaluate_days Evaluation --split evaluation --label baseline
+```
+
+`experiments/evaluate_days.py` runs every day of one split exactly like `run.py` (same planner, files and validator)
+and keeps the outputs: `results/<label>/<ScenarioN>/plan.json` and `statistics.txt`, `results/<label>/days.csv` (one
+row per day: every statistic, deadlines met and response time per priority, runtime) and `results/<label>/summary.txt`
+(mean, standard deviation, min and max over the days, with the command, configuration and git commit). Use `--config`
+or `--set` for other settings, for example on validation days:
+
+```
+python -m experiments.evaluate_days Generated --split validation --label teams_off --config configs/single_responder_only.json
+python -m experiments.evaluate_days Generated --split validation --label step15 --set release_step=15
 ```
 
 - The validator recomputes every travel time edge by edge from the road costs and does not call the route search or the
@@ -222,6 +234,7 @@ python -m ers.validator Scenarios/Scenario1 plan.json --stats statistics.txt
 run.py                 entry point
 ers/                   the system
 configs/               example configuration files
+experiments/           evaluate_days.py: run many generated days and summarise (results go to results/)
 city/                  the fixed Assignment 2 city (graph, responders, shifts, road inputs)
 incident_generator.py  supplied incident generator (with demand_process.py; see GENERATOR_README.md)
 tests/                 tests (baselines.py holds the greedy baseline used for comparison)

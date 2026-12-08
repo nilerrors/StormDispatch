@@ -10,3 +10,7 @@ Quickstart/
 
 /plan.json
 /statistics.txt
+
+# generated days (reproducible from the commands in README.md)
+Generated/
+Evaluation/
