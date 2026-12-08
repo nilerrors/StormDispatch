@@ -295,14 +295,24 @@ A simple reservation rule was also tried on the same 12 days (a Medium or Low in
 if fewer than K would stay free): it shifts deadlines from Medium and Low to Critical but costs far more (K = 5:
 Critical +5.6, Medium -15.9, overall -6.3), so it was not adopted.
 
-The final evaluation, on new held-out days:
+The final evaluation, on new held-out days, runs with one command (from the repository root, with no uncommitted
+changes, so that every `summary.txt` records the committed code):
+
+```
+python -m experiments.evaluate_final
+```
+
+It generates the 8 held-out days if `Evaluation2/` does not exist yet, runs the baseline, repositioning with the MLP
+and the historical ablation one after another, each with its days spread over `--jobs` processes (default one per
+CPU core), writes each run's output to `results/evaluation2/<label>.log`, and saves the day-by-day comparison as
+`results/evaluation2/comparison.md`. The individual commands:
 
 ```
 python incident_generator.py --seed 2027 --evaluation 8 --output Evaluation2
-python -m experiments.evaluate_days Evaluation2 --split evaluation --label baseline --config configs/no_reposition.json --results-dir results/evaluation2
-python -m experiments.evaluate_days Evaluation2 --split evaluation --label reposition_mlp --results-dir results/evaluation2
-python -m experiments.evaluate_days Evaluation2 --split evaluation --label reposition_historical --config configs/reposition_historical.json --results-dir results/evaluation2
-python -m experiments.compare_runs results/evaluation2/baseline results/evaluation2/reposition_mlp results/evaluation2/reposition_historical
+python -m experiments.evaluate_days Evaluation2 --split evaluation --label baseline --config configs/no_reposition.json --results-dir results/evaluation2 --jobs 8
+python -m experiments.evaluate_days Evaluation2 --split evaluation --label reposition_mlp --results-dir results/evaluation2 --jobs 8
+python -m experiments.evaluate_days Evaluation2 --split evaluation --label reposition_historical --config configs/reposition_historical.json --results-dir results/evaluation2 --jobs 8
+python -m experiments.compare_runs results/evaluation2/baseline results/evaluation2/reposition_mlp results/evaluation2/reposition_historical --output results/evaluation2/comparison.md
 ```
 
 ## Tests, validation and evaluation
@@ -314,7 +324,8 @@ python -m experiments.evaluate_days Evaluation --split evaluation --label reposi
 ```
 
 `experiments/evaluate_days.py` runs the days of one split (all, or a window with `--skip` and `--limit`) exactly like
-`run.py` (same planner, files and validator)
+`run.py` (same planner, files and validator), with `--jobs N` up to N days at the same time in separate processes (the
+results are the same as one after another; only `runtime_s` is affected)
 and keeps the outputs: `results/<label>/<ScenarioN>/plan.json` and `statistics.txt`, `results/<label>/days.csv` (one
 row per day: every statistic, deadlines met and response time per priority, runtime) and `results/<label>/summary.txt`
 (mean, standard deviation, min and max over the days, with the command, configuration and git commit). Use `--config`
@@ -354,6 +365,7 @@ ers/                   the system
 configs/               example configuration files
 experiments/           evaluate_days.py: run many generated days; compare_runs.py: compare runs day by day;
                        validate_critical_weight.py: the critical_weight comparison in parallel;
+                       evaluate_final.py: the final evaluation on new held-out days;
                        train_demand.py: train and check the predictor
 models/                the trained demand predictor (demand_mlp.npz) and its training record (demand_mlp.json)
 city/                  the fixed Assignment 2 city (graph, responders, shifts, road inputs)

@@ -4,6 +4,7 @@
     python -m experiments.evaluate_days Generated --split validation --label teams_off --config configs/single_responder_only.json
     python -m experiments.evaluate_days Generated --split validation --label step15 --set release_step=15
     python -m experiments.evaluate_days Generated --split validation --skip 6 --limit 12 --label val_base --config configs/no_reposition.json
+    python -m experiments.evaluate_days Evaluation2 --split evaluation --label baseline --jobs 8   (8 days at once)
 
 days_root is a folder written by incident_generator.py in batch mode (Scenario1, Scenario2, ... and splits.csv).
 For every day of the chosen split this does exactly what run.py does (same planner, same plan.json and statistics.txt,
@@ -27,6 +28,7 @@ import statistics as stats_module
 import subprocess
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Optional, Sequence
@@ -109,6 +111,34 @@ def run_day(day_dir: Path, out_dir: Path, config: Config) -> tuple[dict[str, Any
     return row, report.ok, report.format_lines()
 
 
+def report_day(number: int, total: int, name: str, row: dict[str, Any], valid: bool, report: list[str]) -> None:
+    print(f"[{number}/{total}] {name}: handled {row['handled']}/{row['incidents']}, "
+          f"deadlines met {row['deadlines_met_percent']}%, {row['runtime_s']} s, {'valid' if valid else 'INVALID'}",
+          flush=True)
+    if not valid:
+        print("\n".join(report), file=sys.stderr)
+
+
+def run_days(days: Sequence[str], days_root: Path, run_dir: Path, config: Config,
+             jobs: int) -> list[tuple[dict[str, Any], bool, list[str]]]:
+    """run_day for every day, in day order. With jobs > 1 the days run in separate processes, at most `jobs` at a
+    time; the planner is deterministic, so the results are the same as one after another (only runtime_s differs)."""
+    if jobs == 1:
+        results = []
+        for number, name in enumerate(days, start=1):
+            results.append(run_day(days_root / name, run_dir / name, config))
+            report_day(number, len(days), name, *results[-1])
+        return results
+    with ProcessPoolExecutor(max_workers=min(jobs, len(days))) as pool:
+        futures = {pool.submit(run_day, days_root / name, run_dir / name, config): name for name in days}
+        done: dict[str, tuple[dict[str, Any], bool, list[str]]] = {}
+        for number, future in enumerate(as_completed(futures), start=1):
+            name = futures[future]
+            done[name] = future.result()
+            report_day(number, len(days), name, *done[name])
+    return [done[name] for name in days]
+
+
 def summary_lines(rows: list[dict[str, Any]]) -> list[str]:
     lines = [f"{'measure':<28}{'mean':>12}{'std':>12}{'min':>12}{'max':>12}"]
     for column in SUMMARY_COLUMNS:
@@ -141,6 +171,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--skip", type=int, default=0, help="leave out the first N days of the split")
     parser.add_argument("--limit", type=int, default=None, help="only N days (after --skip)")
+    parser.add_argument("--jobs", type=int, default=1,
+                        help="run this many days at the same time, each in its own process (default 1)")
     args = parser.parse_args(argv)
 
     try:
@@ -149,22 +181,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         days = days[:args.limit] if args.limit is not None else days
         if not days:
             raise ValueError("no days left after --skip and --limit")
+        if args.jobs < 1:
+            raise ValueError("--jobs must be at least 1")
     except (ValueError, FileNotFoundError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     run_dir = Path(args.results_dir) / args.label
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    rows: list[dict[str, Any]] = []
-    all_valid = True
-    for number, name in enumerate(days, start=1):
-        row, valid, report = run_day(Path(args.days_root) / name, run_dir / name, config)
-        rows.append(row)
-        all_valid = all_valid and valid
-        print(f"[{number}/{len(days)}] {name}: handled {row['handled']}/{row['incidents']}, "
-              f"deadlines met {row['deadlines_met_percent']}%, {row['runtime_s']} s, {'valid' if valid else 'INVALID'}")
-        if not valid:
-            print("\n".join(report), file=sys.stderr)
+    results = run_days(days, Path(args.days_root), run_dir, config, args.jobs)
+    rows = [row for row, _, _ in results]
+    all_valid = all(valid for _, valid, _ in results)
 
     with (run_dir / "days.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]), lineterminator="\n")
