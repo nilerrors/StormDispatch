@@ -1,0 +1,34 @@
+[1/12] Scenario103: handled 307/401, deadlines met 76.559%, 42.82 s, valid
+[2/12] Scenario104: handled 308/404, deadlines met 76.238%, 12.11 s, valid
+[3/12] Scenario105: handled 304/404, deadlines met 75.248%, 25.01 s, valid
+[4/12] Scenario106: handled 322/411, deadlines met 78.345%, 18.64 s, valid
+[5/12] Scenario107: handled 277/386, deadlines met 71.762%, 24.29 s, valid
+[6/12] Scenario108: handled 297/409, deadlines met 72.616%, 188.45 s, valid
+[7/12] Scenario109: handled 309/400, deadlines met 77.25%, 247.77 s, valid
+[8/12] Scenario110: handled 310/406, deadlines met 76.355%, 46.04 s, valid
+[9/12] Scenario111: handled 287/411, deadlines met 69.83%, 51.89 s, valid
+[10/12] Scenario112: handled 307/414, deadlines met 74.155%, 71.81 s, valid
+[11/12] Scenario113: handled 307/438, deadlines met 70.091%, 34.46 s, valid
+[12/12] Scenario114: handled 295/388, deadlines met 76.031%, 26.19 s, valid
+
+measure                             mean         std         min         max
+incidents                        406.000      13.280     386.000     438.000
+handled                          302.500      11.867     277.000     322.000
+deadlines_met_percent             74.540       2.834      69.830      78.345
+average_response_time            537.652      28.380     499.347     590.898
+responders_used                   30.000       0.000      30.000      30.000
+team_incidents                    41.667       5.805      32.000      53.000
+teammate_wait_total             7966.515    1808.485    5330.607   11463.612
+average_release_delay             24.213       0.844      22.726      25.440
+moves                            285.500      12.464     266.000     309.000
+move_time_total               102369.250    6147.584   91800.781  112439.722
+met_percent_Critical              40.883       8.904      20.000      52.632
+met_percent_High                  71.267       3.043      67.188      76.724
+met_percent_Medium                84.247       4.764      76.433      91.558
+met_percent_Low                   85.243       3.322      80.328      90.000
+unhandled_NO_CAPABLE               0.000       0.000       0.000       0.000
+unhandled_NO_ROUTE                 0.000       0.000       0.000       0.000
+unhandled_DEADLINE                96.917      11.988      83.000     118.000
+unhandled_OFF_DUTY                 6.583       2.937       3.000      13.000
+runtime_s                         65.790      74.069      12.110     247.770
+Wrote results/validation/val_cw20/days.csv, results/validation/val_cw20/summary.txt and one folder per day

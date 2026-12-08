@@ -3,6 +3,7 @@
     python -m experiments.evaluate_days Evaluation --split evaluation --label baseline
     python -m experiments.evaluate_days Generated --split validation --label teams_off --config configs/single_responder_only.json
     python -m experiments.evaluate_days Generated --split validation --label step15 --set release_step=15
+    python -m experiments.evaluate_days Generated --split validation --skip 6 --limit 12 --label val_base --config configs/no_reposition.json
 
 days_root is a folder written by incident_generator.py in batch mode (Scenario1, Scenario2, ... and splits.csv).
 For every day of the chosen split this does exactly what run.py does (same planner, same plan.json and statistics.txt,
@@ -138,12 +139,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--results-dir", default="results", help="parent folder of the run (default: results)")
     parser.add_argument("--config", default=None, help="JSON file with parameter values, as for run.py")
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
-    parser.add_argument("--limit", type=int, default=None, help="only the first N days (quick checks)")
+    parser.add_argument("--skip", type=int, default=0, help="leave out the first N days of the split")
+    parser.add_argument("--limit", type=int, default=None, help="only N days (after --skip)")
     args = parser.parse_args(argv)
 
     try:
         config = load_config(args.config, args.overrides)
-        days = days_of_split(Path(args.days_root), args.split)[:args.limit]
+        days = days_of_split(Path(args.days_root), args.split)[args.skip:]
+        days = days[:args.limit] if args.limit is not None else days
+        if not days:
+            raise ValueError("no days left after --skip and --limit")
     except (ValueError, FileNotFoundError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

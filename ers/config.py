@@ -54,7 +54,8 @@ class Config:
     # Repositioning (Assignment 2 learning component): idle responders move towards predicted demand
     reposition: str = "mlp"                     # mlp (the trained predictor) | historical (lookup table) | off
     demand_model: str = "models/demand_mlp.npz" # file written by experiments/train_demand.py
-    critical_weight: float = 3.0                # zone pressure = incidents + critical_weight * Critical incidents
+    critical_weight: float = 10.0               # zone pressure = incidents + critical_weight * Critical incidents
+                                                # (chosen on validation days: README, "Choosing critical_weight")
     min_move_gain: float = 2.0                  # least gain in predicted incidents per responder to move
     max_move_time: float = 600.0                # seconds: longest trip a move may take
     # Output and validation (used from step 4 and 5)

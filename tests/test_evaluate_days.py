@@ -53,3 +53,13 @@ def test_the_files_of_a_day_equal_run_py(days_root, tmp_path):
     run_main([str(days_root / "Scenario1"), "--output-dir", str(tmp_path / "single"), "--set", "reposition=off"])
     for name in ("plan.json", "statistics.txt"):
         assert (results / "base" / "Scenario1" / name).read_text() == (tmp_path / "single" / name).read_text()
+
+
+def test_skip_and_limit_choose_a_window_of_days(days_root, tmp_path):
+    # splits.csv lists Scenario1 (validation), Scenario2 and Scenario3 (evaluation): skip 1, limit 1 -> Scenario3 only.
+    results = tmp_path / "results"
+    assert main([str(days_root), "--split", "evaluation", "--skip", "1", "--limit", "1", "--label", "w",
+                 "--results-dir", str(results), "--set", "reposition=off"]) == 0
+    assert (results / "w" / "Scenario3").is_dir() and not (results / "w" / "Scenario2").exists()
+    assert main([str(days_root), "--split", "evaluation", "--skip", "5", "--label", "x",
+                 "--results-dir", str(results)]) == 1      # nothing left: an error, not an empty run

@@ -1,0 +1,14 @@
+System statistics:
+(All values are estimates under the belief model. Times are in seconds.)
+* 301 incidents handled
+* 29 responders used
+* Average response time: 579.6 s
+* Deadlines met: 75.1%
+* Incidents unhandled: 100
+* Handled late: 0 (by construction: in hard deadline mode a responder is only assigned if its estimated arrival is within the deadline)
+* Assignments on relaxed routes: 1 (a road with P(Blocked) at least 0.3 is used)
+* Incidents served by a team: 35 (largest team: 2)
+* Total wait for teammates on scene: 7027.8 s
+* Average release delay: 26.3 s (release_step 60 s)
+* Unhandled reasons: DEADLINE: 92, OFF_DUTY: 8
+Parameters: deadline_mode=hard, deadline_tolerance=1e-09, pricing_mode=expected_evidence_only, relax_on_deadline=true, threshold_levels=0.3/0.6/0.9, status_multipliers=Open:1.0/Congested:1.5, traffic_multipliers=Low:1.0/Medium:1.1/High:1.25, objective_order=metric_major, wait_tiebreak_latest_deadline=true, allow_teams=true, max_team_options=5, release_step=60, day_end=43200

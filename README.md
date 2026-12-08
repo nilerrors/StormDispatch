@@ -127,7 +127,7 @@ historical lookup table, the ablation).
 | `day_end` | `43200` | last release check (12 hours); a run stops after it once nothing is open. A later incident is an error |
 | `reposition` | `mlp` | move idle responders towards predicted demand: `mlp` (the trained predictor), `historical` (its lookup table, the ablation) or `off` (the baseline) |
 | `demand_model` | `models/demand_mlp.npz` | the trained predictor, written by `experiments/train_demand.py` |
-| `critical_weight` | `3.0` | zone pressure = predicted incidents + this weight times predicted Critical incidents |
+| `critical_weight` | `10.0` | zone pressure = predicted incidents + this weight times predicted Critical incidents (see Choosing critical_weight) |
 | `min_move_gain` | `2.0` | a responder moves only if the predicted incidents per responder gain at least this much |
 | `max_move_time` | `600` | seconds: the longest trip a move may take |
 | `risk_flag_threshold` | `0.2` | validator risk summary: roads with reports above this P(Blocked) are flagged |
@@ -240,10 +240,69 @@ same plan as the `baseline` tag.
 The model file stores a fingerprint of the city it was trained on (node ids and coordinates). Loading it for another
 city stops with an error, because its zones and demand patterns would not apply there.
 
+### Choosing critical_weight
+
+`critical_weight` decides how strongly predicted Critical incidents steer the moves. It was first 3.0 and is now 10.0.
+The history, in order:
+
+1. `critical_weight` 3 and `min_move_gain` 2 were chosen on the first 6 validation days (Scenario97 to 102).
+2. The first evaluation (8 evaluation days, seed 73, in `results/evaluation1/`) showed that repositioning with these
+   settings hurt Critical incidents: 41.8 % met without repositioning, 35.1 % with it, worse on 7 of the 8 days, while
+   High and Medium improved slightly.
+3. The settings were then compared again on 12 validation days that had not been used for tuning (Scenario103 to 114),
+   and checked on the last 6 (Scenario115 to 120). The evaluation days were not used for this choice.
+4. Because the first evaluation days have been seen, the final evaluation uses new held-out days (seed 2027).
+
+The comparison (all runs validated; differences are paired per day, so day-to-day variation in demand cancels out)
+runs with one command:
+
 ```
-python -m experiments.evaluate_days Evaluation --split evaluation --label baseline --config configs/no_reposition.json
-python -m experiments.evaluate_days Evaluation --split evaluation --label reposition_mlp
-python -m experiments.evaluate_days Evaluation --split evaluation --label reposition_historical --config configs/reposition_historical.json
+python -m experiments.validate_critical_weight
+```
+
+It starts the six runs below in parallel, each as its own process (`--jobs` at a time, default one per CPU core),
+writes each run's output to `results/validation/<label>.log`, and then prints both comparisons and saves them as
+`results/validation/comparison_tuning.md` and `comparison_confirmation.md`. Running in parallel gives the same plans
+and statistics as running one after another; only the `runtime_s` column is affected. The individual commands:
+
+```
+python -m experiments.evaluate_days Generated --split validation --skip 6 --limit 12 --label val_base --config configs/no_reposition.json --results-dir results/validation
+python -m experiments.evaluate_days Generated --split validation --skip 6 --limit 12 --label val_cw3 --set critical_weight=3 --results-dir results/validation
+python -m experiments.evaluate_days Generated --split validation --skip 6 --limit 12 --label val_cw10 --results-dir results/validation
+python -m experiments.evaluate_days Generated --split validation --skip 6 --limit 12 --label val_cw20 --set critical_weight=20 --results-dir results/validation
+python -m experiments.evaluate_days Generated --split validation --skip 18 --limit 6 --label confirm_base --config configs/no_reposition.json --results-dir results/validation
+python -m experiments.evaluate_days Generated --split validation --skip 18 --limit 6 --label confirm_cw10 --results-dir results/validation
+python -m experiments.compare_runs results/validation/val_base results/validation/val_cw3 results/validation/val_cw10 results/validation/val_cw20
+python -m experiments.compare_runs results/validation/confirm_base results/validation/confirm_cw10
+```
+
+Differences with repositioning off, in percentage points (± standard error over the days; days better / worse):
+
+| Days | critical_weight | Deadlines met | Critical met | Medium met | Moves per day |
+|---|---|---|---|---|---|
+| Scenario103 to 114 (12) | 3 | +0.68 ± 0.24 (8 / 3) | +3.40 ± 1.64 (7 / 3) | -0.10 | 146 |
+| Scenario103 to 114 (12) | **10** | **+1.19 ± 0.24 (11 / 1)** | **+5.62 ± 1.75 (11 / 1)** | +0.23 | 224 |
+| Scenario103 to 114 (12) | 20 | +0.88 ± 0.37 (10 / 2) | +2.98 ± 2.14 (6 / 4) | +1.16 | 286 |
+| Scenario115 to 120 (6) | 10 | -0.22 ± 0.29 (1 / 3) | +1.07 ± 3.78 (4 / 2) | -0.54 | 215 |
+
+Weight 10 was best for Critical and overall on the 12 days and was chosen; 20 moves more and helps Critical less. The
+6 confirmation days show a much smaller effect, within the noise. With about 55 Critical incidents a day, one incident
+is almost 2 percentage points, and every move changes the rest of the day, so the Critical effect varies strongly from
+day to day; the validation days and the first evaluation days even disagree on its sign for weight 3. The effect of
+repositioning on Critical incidents is therefore uncertain, and the final evaluation is reported with that caveat.
+
+A simple reservation rule was also tried on the same 12 days (a Medium or Low incident may not take a Rescue responder
+if fewer than K would stay free): it shifts deadlines from Medium and Low to Critical but costs far more (K = 5:
+Critical +5.6, Medium -15.9, overall -6.3), so it was not adopted.
+
+The final evaluation, on new held-out days:
+
+```
+python incident_generator.py --seed 2027 --evaluation 8 --output Evaluation2
+python -m experiments.evaluate_days Evaluation2 --split evaluation --label baseline --config configs/no_reposition.json --results-dir results/evaluation2
+python -m experiments.evaluate_days Evaluation2 --split evaluation --label reposition_mlp --results-dir results/evaluation2
+python -m experiments.evaluate_days Evaluation2 --split evaluation --label reposition_historical --config configs/reposition_historical.json --results-dir results/evaluation2
+python -m experiments.compare_runs results/evaluation2/baseline results/evaluation2/reposition_mlp results/evaluation2/reposition_historical
 ```
 
 ## Tests, validation and evaluation
@@ -254,7 +313,8 @@ python -m ers.validator Scenarios/Scenario1 plan.json --stats statistics.txt
 python -m experiments.evaluate_days Evaluation --split evaluation --label reposition_mlp
 ```
 
-`experiments/evaluate_days.py` runs every day of one split exactly like `run.py` (same planner, files and validator)
+`experiments/evaluate_days.py` runs the days of one split (all, or a window with `--skip` and `--limit`) exactly like
+`run.py` (same planner, files and validator)
 and keeps the outputs: `results/<label>/<ScenarioN>/plan.json` and `statistics.txt`, `results/<label>/days.csv` (one
 row per day: every statistic, deadlines met and response time per priority, runtime) and `results/<label>/summary.txt`
 (mean, standard deviation, min and max over the days, with the command, configuration and git commit). Use `--config`
@@ -292,7 +352,9 @@ python -m experiments.evaluate_days Generated --split validation --label step15 
 run.py                 entry point
 ers/                   the system
 configs/               example configuration files
-experiments/           evaluate_days.py: run many generated days; train_demand.py: train and check the predictor
+experiments/           evaluate_days.py: run many generated days; compare_runs.py: compare runs day by day;
+                       validate_critical_weight.py: the critical_weight comparison in parallel;
+                       train_demand.py: train and check the predictor
 models/                the trained demand predictor (demand_mlp.npz) and its training record (demand_mlp.json)
 city/                  the fixed Assignment 2 city (graph, responders, shifts, road inputs)
 incident_generator.py  supplied incident generator (with demand_process.py; see GENERATOR_README.md)

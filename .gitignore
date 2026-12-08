@@ -14,3 +14,6 @@ Quickstart/
 # generated days (reproducible from the commands in README.md)
 Generated/
 Evaluation/
+
+# second held-out evaluation set
+Evaluation2/

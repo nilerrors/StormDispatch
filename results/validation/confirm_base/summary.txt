@@ -1,0 +1,28 @@
+Run: confirm_base
+Command: python -m experiments.evaluate_days Generated --split validation --label confirm_base --results-dir results/validation --skip 18 --limit 6 --config configs/no_reposition.json
+Git commit: 8cfb816 (with uncommitted changes)
+Days: 6 (validation) from Generated
+Config: {"allocation_mode": "auto", "allow_teams": true, "compare_decimals": 9, "critical_weight": 10.0, "day_end": 43200.0, "deadline_mode": "hard", "deadline_tolerance": 1e-09, "demand_model": "models/demand_mlp.npz", "enumeration_cap": 1000000, "max_move_time": 600.0, "max_team_options": 5, "min_move_gain": 2.0, "objective_order": "metric_major", "output_dir": ".", "pricing_mode": "expected_evidence_only", "relax_on_deadline": true, "release_step": 60.0, "reposition": "off", "risk_flag_threshold": 0.2, "status_multipliers": {"Congested": 1.5, "Open": 1.0}, "threshold_levels": [0.3, 0.6, 0.9], "traffic_multipliers": {"High": 1.25, "Low": 1.0, "Medium": 1.1}, "unreported_weather_mode": "prior", "validate_after_run": true, "wait_tiebreak_latest_deadline": true}
+Parameters: deadline_mode=hard, deadline_tolerance=1e-09, pricing_mode=expected_evidence_only, relax_on_deadline=true, threshold_levels=0.3/0.6/0.9, status_multipliers=Open:1.0/Congested:1.5, traffic_multipliers=Low:1.0/Medium:1.1/High:1.25, objective_order=metric_major, wait_tiebreak_latest_deadline=true, allow_teams=true, max_team_options=5, release_step=60, day_end=43200
+All days valid: yes
+
+measure                             mean         std         min         max
+incidents                        416.167      21.656     386.000     440.000
+handled                          309.333      14.376     294.000     326.000
+deadlines_met_percent             74.356       1.263      72.706      76.166
+average_response_time            558.843      30.901     512.827     600.743
+responders_used                   30.000       0.000      30.000      30.000
+team_incidents                    44.500       3.728      39.000      50.000
+teammate_wait_total             9664.117    1792.320    7462.762   11808.840
+average_release_delay             25.173       0.677      24.353      25.997
+moves                              0.000       0.000       0.000       0.000
+move_time_total                    0.000       0.000       0.000       0.000
+met_percent_Critical              35.866       5.589      27.660      44.444
+met_percent_High                  75.446       3.246      69.748      79.104
+met_percent_Medium                83.820       3.153      80.000      88.816
+met_percent_Low                   79.351       6.534      71.233      89.189
+unhandled_NO_CAPABLE               0.000       0.000       0.000       0.000
+unhandled_NO_ROUTE                 0.000       0.000       0.000       0.000
+unhandled_DEADLINE               101.167      10.362      87.000     118.000
+unhandled_OFF_DUTY                 5.667       3.077       1.000      10.000
+runtime_s                        169.630     194.624       8.010     496.310

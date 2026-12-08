@@ -29,7 +29,7 @@
   "day_end": 43200.0,
   "reposition": "mlp",
   "demand_model": "models/demand_mlp.npz",
-  "critical_weight": 3.0,
+  "critical_weight": 10.0,
   "min_move_gain": 2.0,
   "max_move_time": 600.0,
   "risk_flag_threshold": 0.2,
