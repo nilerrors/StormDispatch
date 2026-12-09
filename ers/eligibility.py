@@ -57,17 +57,32 @@ def can_be_covered(incident: Incident, responders: Sequence[ResponderState]) -> 
 
 
 def minimal_covers(need: frozenset[str], legs: Sequence[Leg], skills: dict[str, frozenset[str]]) -> list[Option]:
-    """Every minimal set of legs that together covers need. A minimal cover has at most len(need) members."""
+    """Every minimal set of legs that together covers need. A minimal cover has at most len(need) members.
+
+    Each leg's useful skills are a bit mask over need, so covering is an OR of masks."""
+    bit = {skill: 1 << k for k, skill in enumerate(sorted(need))}
+    full = (1 << len(need)) - 1
+    masks = [sum(bit[skill] for skill in skills[leg.responder_id] & need) for leg in legs]
     teams: list[Option] = []
     for size in range(1, len(need) + 1):
-        for combo in combinations(legs, size):
-            sets = [skills[leg.responder_id] for leg in combo]
-            if not need <= frozenset().union(*sets):
+        for combo in combinations(range(len(legs)), size):
+            union = 0
+            for k in combo:
+                union |= masks[k]
+            if union != full:
                 continue
-            if any(need <= frozenset().union(*(sets[:k] + sets[k + 1:])) for k in range(size) if size > 1):
+            if size > 1 and any(_union_without(masks, combo, k) == full for k in range(size)):
                 continue    # a member is redundant
-            teams.append(Option(tuple(sorted(combo, key=lambda leg: leg.responder_id))))
+            teams.append(Option(tuple(sorted((legs[k] for k in combo), key=lambda leg: leg.responder_id))))
     return teams
+
+
+def _union_without(masks: Sequence[int], combo: Sequence[int], skip: int) -> int:
+    union = 0
+    for position, k in enumerate(combo):
+        if position != skip:
+            union |= masks[k]
+    return union
 
 
 def schedule_team(team: Option, duration: float, shifts: dict[str, Shifts], tolerance: float) -> Optional[Option]:
@@ -88,6 +103,9 @@ def schedule_team(team: Option, duration: float, shifts: dict[str, Shifts], tole
         done = max(starts[rid] + travel[rid] for rid in starts) + duration
         failing = [rid for rid in starts if not fits_in_shift(shifts[rid], starts[rid], done, tolerance)]
         if not failing:
+            if all(starts[leg.responder_id] == leg.start and leg.start + travel[leg.responder_id] == leg.arrival
+                   for leg in team.legs):
+                return team     # nobody had to wait for a shift, and the times below would come out the same
             return Option(tuple(Leg(leg.responder_id, starts[leg.responder_id],
                                     starts[leg.responder_id] + travel[leg.responder_id], leg.path, leg.level)
                                 for leg in team.legs))
@@ -96,6 +114,11 @@ def schedule_team(team: Option, duration: float, shifts: dict[str, Shifts], tole
             if later is None:
                 return None
             starts[rid] = later
+
+
+# Legs can only get later when shifts are applied, so a leg that already arrives this much after the deadline
+# can never be part of an on-time team. (A margin, so floating-point rounding of start + travel cannot matter.)
+LATE_MARGIN = 1e-6
 
 
 def options_at_level(t: float, incident: Incident, useful: Sequence[ResponderState], level: float,
@@ -111,6 +134,22 @@ def options_at_level(t: float, incident: Incident, useful: Sequence[ResponderSta
         legs.append(Leg(responder.id, start, start + route.time, route.path, level))
     skills = {responder.id: responder.capabilities for responder in useful}
     shifts = {responder.id: responder.shifts for responder in useful}
+    if config.deadline_mode == "hard":
+        # Shortcut: every on-time team consists of legs that are on time by themselves, and whether a set of legs
+        # is a minimal cover does not depend on the other legs. So the teams built from those legs alone are
+        # exactly the on-time teams. Only when there are none is the full computation needed, for the reason.
+        latest = incident.deadline + config.deadline_tolerance + LATE_MARGIN
+        on_time = [leg for leg in legs if leg.arrival <= latest]
+        if len(on_time) < len(legs):
+            options, _ = teams_from_legs(incident, on_time, skills, shifts, config)
+            if options:
+                return options, None
+    return teams_from_legs(incident, legs, skills, shifts, config)
+
+
+def teams_from_legs(incident: Incident, legs: Sequence[Leg], skills: dict[str, frozenset[str]],
+                    shifts: dict[str, Shifts], config: Config) -> tuple[list[Option], Optional[str]]:
+    """The eligible teams that can be formed from these legs (see options_at_level)."""
     teams = minimal_covers(incident.capabilities, legs, skills)
     if not teams:
         return [], None

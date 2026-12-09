@@ -112,3 +112,36 @@ def test_scenario1_incident_i4_has_only_r2(scenario1):
     assert reason is None and [o.label for o in options] == ["R2"]
     assert options[0].arrival == pytest.approx(721 / 15 * 1.00412, abs=1e-3)
 
+
+
+def test_hard_mode_shortcut_gives_the_same_teams_and_reasons(tmp_path):
+    # What: in hard mode, options_at_level first builds teams only from legs that are on time by themselves (a speed-up).
+    #   On random cases (skills, positions, busy responders, shifts, deadlines) the result and the reason must equal
+    #   teams_from_legs on all legs, which is the computation without the shortcut.
+    import random
+
+    from ers.eligibility import options_at_level, teams_from_legs, useful_responders
+    from ers.state import Leg
+
+    world = make_world(tmp_path, LINE)
+    rng = random.Random(3)
+    for _ in range(400):
+        responders = []
+        for k in range(rng.randint(1, 6)):
+            shifts = rng.choice([((0.0, float("inf")),), ((0.0, 25.0), (40.0, 200.0)), ((30.0, 60.0),)])
+            responders.append(ResponderState(f"R{k}", frozenset(rng.sample("XYZ", rng.randint(1, 2))),
+                                             rng.choice("ABC"), rng.choice([0.0, 0.0, 15.0]), shifts))
+        need = ";".join(rng.sample("XYZ", rng.randint(1, 3)))
+        case = Incident("I1", rng.choice("ABC"), "High", 1, frozenset(need.split(";")), 0.0,
+                        rng.choice([0.0, 5.0]), rng.choice([10.0, 20.0, 35.0, 60.0, 500.0]))
+        useful = useful_responders(case, responders, world.config)
+        level = world.config.threshold_levels[0]
+        legs = []
+        for state in useful:
+            route = world.oracle.route(state.position, case.location, level)
+            if route is not None:
+                start = max(0.0, state.free_at)
+                legs.append(Leg(state.id, start, start + route.time, route.path, level))
+        full = teams_from_legs(case, legs, {r.id: r.capabilities for r in useful}, {r.id: r.shifts for r in useful},
+                               world.config)
+        assert options_at_level(0.0, case, useful, level, world.oracle, world.config) == full

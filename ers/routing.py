@@ -83,10 +83,19 @@ class RouteOracle:
         self._out_edges = build_out_edges(scenario)
         self._beliefs = beliefs
         self._cache: dict[tuple[str, float], tuple[dict[str, float], dict[str, str]]] = {}
+        self._routes: dict[tuple[str, str, float], Optional[Route]] = {}   # answers already given (Route is immutable)
         self.search_count = 0   # number of searches actually run (for tests and diagnostics)
 
     def route(self, source: str, target: str, level: float) -> Optional[Route]:
         """The cheapest route, or None if the target cannot be reached without a road that level excludes."""
+        key = (source, target, level)
+        if key in self._routes:
+            return self._routes[key]
+        route = self._route(source, target, level)
+        self._routes[key] = route
+        return route
+
+    def _route(self, source: str, target: str, level: float) -> Optional[Route]:
         for node in (source, target):
             if node not in self._nodes:
                 raise ValueError(f"unknown node {node!r}")

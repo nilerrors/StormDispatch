@@ -19,10 +19,11 @@ Objective   a lexicographic order over complete assignments, compared left to ri
               then the responders committed, then the ids.
               A Critical incident is then never delayed to spare a lower class a wait.
 
-Solving: backtracking search that tries every consistent complete assignment and keeps the best one.
-If more than config.enumeration_cap complete assignments would have to be tried, the exact search is
-abandoned and the problem is solved in stages: one priority class at a time (Critical first), exact
-within a class (split in chunks if needed), greedy across classes.
+Solving: the consistent complete assignments are counted first. If there are more than config.enumeration_cap, the
+problem is solved in stages: one priority class at a time (Critical first), exact within a class (split in chunks if
+needed), greedy across classes. Otherwise a backtracking search with branch and bound finds the best one: it returns
+exactly the assignment that trying every consistent complete assignment would return, but skips subtrees that
+provably cannot beat the best assignment found so far (see Enumeration).
 """
 from __future__ import annotations
 
@@ -45,7 +46,7 @@ class CapExceeded(Exception):
 class Allocation:
     chosen: dict[str, Option]   # incident id to its option; incidents missing from it wait
     mode: str                   # "exact" or "staged"
-    visited: int                # complete assignments tried (all stages together)
+    visited: int                # consistent complete assignments counted (all stages together); checked against the cap
 
 
 def canonical_key(incident: Incident) -> tuple[int, float, str]:
@@ -109,13 +110,24 @@ def objective_key(chosen: dict[str, Option], incidents: Sequence[Incident], conf
 
 
 class Enumeration:
-    """Backtracking search over all consistent complete assignments of the given incidents.
+    """Exact search for the best consistent complete assignment of the given incidents.
 
-    The objective of every complete assignment equals objective_key(chosen, incidents, config), but it is built up
-    while the search goes down the tree instead of from scratch at every leaf: each step adds one incident's
-    contribution (a wait, or a miss, a response time, team size and ids) and undoes it when stepping back. Incidents
-    are decided in canonical order, so the response times are added in the same order as objective_key adds them,
-    and the floating-point totals are identical. What the search visits, in which order, and the cap are unchanged.
+    Two passes, which together give exactly what trying every consistent complete assignment would give:
+
+    1. Counting. The number of consistent complete assignments is counted without listing them (see count). It is
+       checked against the cap and stored as `visited`, so the choice between the exact and the staged search does
+       not change. Counting stops as soon as the cap is exceeded.
+    2. Branch and bound. A backtracking search in the same order as before (canonical incident order, options by
+       option_key, WAIT last). The objective is built up incrementally while going down the tree. With the
+       metric_major order, a subtree is skipped when a lower bound on the objective of every assignment in it is
+       already worse than the best assignment found so far; such a subtree cannot hold an assignment that would
+       replace the best one, so the chosen assignment and its objective are the same as with a full enumeration.
+       The bound: incidents whose options all clash with used responders must wait; if that alone makes the waits
+       worse than the best, skip. If the waits could at best equal those of the best, then in every assignment that
+       is not worse all other remaining incidents are served, so the urgency is known and the misses, the response
+       time totals (added in canonical order, and floating-point addition is monotone) and the committed responders
+       are at least the current values plus each remaining incident's cheapest unclashing option.
+       With priority_major no subtree is skipped.
     """
 
     def __init__(self, incidents: Sequence[Incident], eligible: dict[str, list[Option]],
@@ -127,14 +139,32 @@ class Enumeration:
         self.visited = 0
         self.best_key: Optional[tuple] = None
         self.best_chosen: dict[str, Option] = {}
+        # Responders as bits, so that clashes are one integer AND.
+        bit: dict[str, int] = {}
+        for incident in self.incidents:
+            for option in self.options[incident.id]:
+                for member in sorted(option.members):
+                    bit.setdefault(member, 1 << len(bit))
         # Per incident, per option: everything the objective needs, computed once.
         tolerance = config.deadline_tolerance
-        self.prepared = [[(option, option.members, 0 if meets_deadline(option.arrival, incident.deadline, tolerance) else 1,
+        self.prepared = [[(option, sum(bit[m] for m in option.members),
+                           0 if meets_deadline(option.arrival, incident.deadline, tolerance) else 1,
                            option.arrival - incident.timestamp, option.size, (0, option.label))
                           for option in self.options[incident.id]]
                          for incident in self.incidents]
+        # Responders that occur in the options of incident index or later.
+        self.relevant = [0] * (len(self.incidents) + 1)
+        for index in range(len(self.incidents) - 1, -1, -1):
+            mask = self.relevant[index + 1]
+            for entry in self.prepared[index]:
+                mask |= entry[1]
+            self.relevant[index] = mask
+        self.prune = config.objective_order != "priority_major"
 
     def run(self) -> dict[str, Option]:
+        self.visited = self.count()
+        if self.cap is not None and self.visited > self.cap:
+            raise CapExceeded()
         self.chosen: dict[str, Option] = {}
         self.waits = [0] * NUMBER_OF_CLASSES
         self.waiting_deadlines: list[list[float]] = [[] for _ in range(NUMBER_OF_CLASSES)]
@@ -142,32 +172,103 @@ class Enumeration:
         self.totals = [0.0] * NUMBER_OF_CLASSES
         self.committed = 0
         self.ids: list[tuple[int, str]] = []
-        self.extend(0, set())
+        self.extend(0, 0)
         return self.best_chosen
 
-    def extend(self, index: int, used: set[str]) -> None:
-        """Decide incident number `index`: give it each unused option in turn, or let it wait."""
+    def count(self) -> int:
+        """The number of consistent complete assignments, or cap + 1 as soon as it is known to exceed the cap.
+
+        Forward over the incidents, with the number of partial assignments per set of used responders that still
+        matter for the remaining incidents. Every partial assignment can be completed (all remaining incidents
+        may wait), so once the partial assignments alone exceed the cap, the complete ones do too.
+        """
+        limit = None if self.cap is None else self.cap + 1
+        layer = {0: 1}
+        for index, entries in enumerate(self.prepared):
+            keep = self.relevant[index + 1]
+            masks = [entry[1] for entry in entries]
+            following: dict[int, int] = {}
+            for used, ways in layer.items():
+                key = used & keep                                   # WAIT
+                following[key] = following.get(key, 0) + ways
+                for mask in masks:
+                    if not mask & used:
+                        key = (used | mask) & keep
+                        following[key] = following.get(key, 0) + ways
+            layer = following
+            if limit is not None and sum(layer.values()) >= limit:
+                return limit
+        return sum(layer.values())
+
+    def hopeless(self, index: int, used: int) -> bool:
+        """True if no complete assignment below this point can beat the best one (see the class docstring)."""
+        best = self.best_key
+        incidents = self.incidents
+        waits = list(self.waits)
+        forced_deadlines: list[float] = []
+        served: list[tuple] = []                # per remaining incident that can be served: rank, cheapest values
+        for later in range(index, len(incidents)):
+            incident = incidents[later]
+            miss = response = size = None
+            for _, mask, option_miss, option_response, option_size, _ in self.prepared[later]:
+                if mask & used:
+                    continue
+                if miss is None:
+                    miss, response, size = option_miss, option_response, option_size
+                else:
+                    miss = min(miss, option_miss)
+                    response = min(response, option_response)
+                    size = min(size, option_size)
+            if miss is None:
+                waits[incident.rank] += 1
+                forced_deadlines.append(incident.deadline)
+            else:
+                served.append((incident.rank, miss, response, size))
+        waits_bound = tuple(waits)
+        if waits_bound != best[0]:
+            return waits_bound > best[0]
+        config = self.config
+        urgency = urgency_of([d for deadlines in self.waiting_deadlines for d in deadlines] + forced_deadlines, config)
+        if urgency != best[1]:
+            return urgency > best[1]
+        misses = list(self.misses)
+        totals = list(self.totals)
+        committed = self.committed
+        for rank, miss, response, size in served:
+            misses[rank] += miss
+            totals[rank] = totals[rank] + response
+            committed += size
+        misses_bound = tuple(misses)
+        if misses_bound != best[2]:
+            return misses_bound > best[2]
+        rounded = tuple(round(total, config.compare_decimals) for total in totals)
+        if rounded != best[3]:
+            return rounded > best[3]
+        return committed > best[4]
+
+    def extend(self, index: int, used: int) -> None:
+        """Decide incident number `index`: give it each unclashing option in turn, or let it wait."""
         if index == len(self.incidents):
             self.reached_leaf()
             return
+        if self.prune and self.best_key is not None and self.hopeless(index, used):
+            return
         incident = self.incidents[index]
         rank = incident.rank
-        for option, members, miss, response, size, id_slot in self.prepared[index]:
-            if members & used:              # a member is already in another team
+        for option, mask, miss, response, size, id_slot in self.prepared[index]:
+            if mask & used:                 # a member is already in another team
                 continue
             before = self.totals[rank]
             self.chosen[incident.id] = option
-            used |= members
             self.misses[rank] += miss
             self.totals[rank] = before + response
             self.committed += size
             self.ids.append(id_slot)
-            self.extend(index + 1, used)
+            self.extend(index + 1, used | mask)
             self.ids.pop()
             self.committed -= size
             self.totals[rank] = before      # restored exactly, not subtracted (floating point)
             self.misses[rank] -= miss
-            used -= members
             del self.chosen[incident.id]
         self.waits[rank] += 1               # WAIT
         self.waiting_deadlines[rank].append(incident.deadline)
@@ -190,9 +291,6 @@ class Enumeration:
                 self.committed, tuple(self.ids))
 
     def reached_leaf(self) -> None:
-        self.visited += 1
-        if self.cap is not None and self.visited > self.cap:
-            raise CapExceeded()
         if self.best_key is None or self.config.objective_order == "priority_major" or self.beats_best():
             key = self.current_key()
             if self.best_key is None or key < self.best_key:

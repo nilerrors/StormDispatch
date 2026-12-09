@@ -100,7 +100,7 @@ def test_exact_search_serves_both_where_staged_search_cannot():
 
 
 def test_number_of_complete_assignments_is_counted():
-    # What: 5 incidents that can each use any of 5 responders. visited is the number of complete assignments tried.
+    # What: 5 incidents that can each use any of 5 responders. visited is the number of consistent complete assignments.
     # By hand: choose k incidents that get a responder and give them distinct responders:
     #   sum over k of C(5,k) * P(5,k) = 1 + 25 + 200 + 600 + 600 + 120 = 1546.
     incidents = [inc(f"I{k}", 1) for k in range(5)]
@@ -320,3 +320,43 @@ def test_optimised_search_equals_plain_search(seed, order):
     assert chosen == reference["chosen"]
     assert enumeration.best_key == reference["key"] == objective_key(chosen, canonical_order(incidents), config)
     assert enumeration.visited == reference["visited"]
+
+
+@pytest.mark.parametrize("seed", range(25))
+def test_pruned_search_equals_plain_search_on_larger_problems(seed):
+    # What: with metric_major, the search skips subtrees that cannot beat the best assignment found so far, and counts
+    #   the consistent assignments separately. On larger random problems (up to 8 incidents, many shared responders,
+    #   so that skipping happens a lot) it must give the same assignment, objective and count as the plain search,
+    #   and exceed a cap exactly when the plain search would.
+    rng = random.Random(1000 + seed)
+    config = Config(wait_tiebreak_latest_deadline=bool(seed % 2))
+    incidents = [inc(f"I{k}", rng.randrange(4), deadline=rng.choice([20.0, 40.0, 60.0]), timestamp=rng.choice([0.0, 5.0]))
+                 for k in range(rng.randint(5, 8))]
+    responders = [f"R{k}" for k in range(rng.randint(3, 6))]
+    eligible = {}
+    for incident in incidents:
+        options = set()
+        for _ in range(rng.randint(0, 4)):
+            members = rng.sample(responders, rng.randint(1, 2))
+            options.add(Option(tuple(sorted((Leg(m, 0.0, float(rng.choice([10, 25, 30, 50])), ("A", "B"), 0.3)
+                                             for m in members), key=lambda leg: leg.responder_id))))
+        eligible[incident.id] = sorted(options, key=option_key)
+    reference = plain_search(incidents, eligible, config)
+    enumeration = Enumeration(incidents, eligible, config, cap=None)
+    assert enumeration.run() == reference["chosen"]
+    assert enumeration.best_key == reference["key"]
+    assert enumeration.visited == reference["visited"]
+    with pytest.raises(CapExceeded):
+        Enumeration(incidents, eligible, config, cap=reference["visited"] - 1).run()
+    assert Enumeration(incidents, eligible, config, cap=reference["visited"]).run() == reference["chosen"]
+
+
+def test_pruning_keeps_a_later_assignment_that_only_wins_on_the_ids():
+    # What: a subtree may only be skipped when its bound is strictly worse than the best; on an equal bound the ids
+    #   can still decide. By hand: I1 has R2 (10 s) before R1 (12 s); I2 has R2 (18 s) and R1 (20 s).
+    #   First found: I1=R2, I2=R1, total 30. Later: I1=R1, I2=R2, also total 30, same waits, misses and responders,
+    #   but ids (R1, R2) < (R2, R1), so the later one is the optimum. Its subtree has bound total 12 + 18 = 30 and
+    #   2 responders, equal to the best: it must not be skipped.
+    incidents = [inc("I1", 1), inc("I2", 1)]
+    eligible = {"I1": [opt("R2", 10.0), opt("R1", 12.0)], "I2": [opt("R2", 18.0), opt("R1", 20.0)]}
+    assert served(allocate(incidents, eligible, Config())) == {"I1": "R1", "I2": "R2"}

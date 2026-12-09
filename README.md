@@ -116,7 +116,7 @@ historical lookup table, the ablation).
 | `status_multipliers` | Open 1.0, Congested 1.5 | travel time factor per road status |
 | `traffic_multipliers` | Low 1.0, Medium 1.1, High 1.25 | assumed travel time factor per traffic level |
 | `unreported_weather_mode` | `prior` | weather of roads without reports (only `prior` is implemented) |
-| `enumeration_cap` | `1000000` | most complete assignments the exact allocation may try per decision moment |
+| `enumeration_cap` | `1000000` | most consistent complete assignments (counted, not all tried) a decision moment may have for the exact allocation |
 | `allocation_mode` | `auto` | `auto`, `exact_only` (error above the cap) or `staged_only` |
 | `objective_order` | `metric_major` | `metric_major`: waits of all classes first. `priority_major`: class by class, Critical first |
 | `wait_tiebreak_latest_deadline` | `true` | among equal waits, the incidents with the latest deadlines wait |
@@ -182,7 +182,7 @@ source (a replayed `incidents.csv` or the live generator) for released incidents
 | Route search | uniform cost search with graph search | DFS, BFS, iterative deepening, greedy (not cost optimal); A* (needs a consistent heuristic, no gain at this size) |
 | Road status | inference by enumeration over the Bayes net Weather, Status, Reports | variable elimination (no gain), all sampling methods (approximate), backdoor adjustment |
 | Traffic level | forward algorithm (elapse and observation update) | Viterbi, particle filtering, Kalman filter |
-| Allocation | backtracking search over a CSP; staged solving above the cap; skills and shifts are unary constraints, pruned from the domains before search (node consistency) | forward checking, MRV, LCV, arc consistency (speed-ups), min-conflicts, tree-structured CSP, cutset conditioning |
+| Allocation | backtracking search over a CSP, with branch and bound (a subtree is skipped only if a lower bound on its objective is already worse than the best assignment found, so the result is the same as trying every assignment); staged solving above the cap; skills and shifts are unary constraints, pruned from the domains before search (node consistency) | forward checking, MRV, LCV, arc consistency (speed-ups), min-conflicts, tree-structured CSP, cutset conditioning |
 | Risk evaluation | none in the planner (closed-form product) | expectimax, minimax and the other adversarial methods |
 
 ## Key assumptions

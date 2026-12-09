@@ -18,7 +18,7 @@ class Decision:
     waiting: tuple[str, ...]        # eligible incidents that got no responder this time
     unhandled: dict[str, str]       # incident id to the reason no responder is eligible
     mode: str                       # how the allocation was solved: exact or staged
-    visited: int                    # complete assignments tried by the allocation
+    visited: int                    # consistent complete assignments counted by the allocation
 
 
 def decide(t: float, open_incidents: Sequence[Incident], responders: Sequence[ResponderState],

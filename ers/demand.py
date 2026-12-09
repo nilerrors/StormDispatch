@@ -82,15 +82,35 @@ def features(t: float, released: Sequence[Incident], zones: Zones, spec: DemandS
     hour = np.zeros(spec.hours)
     hour[min(spec.hours - 1, int(t // HOUR))] = 1.0
     elapsed_hours = max(t, HOUR) / HOUR
-    per_priority = [sum(1 for i in released if t - HOUR < i.timestamp <= t and i.priority == p) for p in PRIORITIES]
+    # One pass over the released incidents gives the same counts as zone_counts for each window.
+    last30, last60, today = np.zeros(zones.count), np.zeros(zones.count), np.zeros(zones.count)
+    critical60, critical_today = np.zeros(zones.count), np.zeros(zones.count)
+    per_priority = dict.fromkeys(PRIORITIES, 0)
+    for incident in released:
+        timestamp = incident.timestamp
+        if timestamp > t:
+            continue
+        zone = zones.zone_of(incident.location)
+        critical = incident.priority == "Critical"
+        today[zone] += 1
+        if critical:
+            critical_today[zone] += 1
+        if t - HOUR < timestamp:
+            last60[zone] += 1
+            if critical:
+                critical60[zone] += 1
+            if incident.priority in per_priority:
+                per_priority[incident.priority] += 1
+            if t - HOUR / 2 < timestamp:
+                last30[zone] += 1
     return np.concatenate([
         hour,
-        zone_counts(released, zones, t - HOUR / 2, t),
-        zone_counts(released, zones, t - HOUR, t),
-        zone_counts(released, zones, -math.inf, t) / elapsed_hours,
-        zone_counts(released, zones, t - HOUR, t, critical_only=True),
-        zone_counts(released, zones, -math.inf, t, critical_only=True) / elapsed_hours,
-        np.array(per_priority, dtype=float),
+        last30,
+        last60,
+        today / elapsed_hours,
+        critical60,
+        critical_today / elapsed_hours,
+        np.array([per_priority[p] for p in PRIORITIES], dtype=float),
     ])
 
 

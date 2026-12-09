@@ -42,7 +42,7 @@ class Moment:
     unhandled: dict[str, str]
     responders: tuple[ResponderState, ...]  # the responder states the decision was based on
     mode: str                               # allocation mode: exact or staged
-    visited: int                            # complete assignments the allocation tried
+    visited: int                            # consistent complete assignments the allocation counted
 
 
 @dataclass
