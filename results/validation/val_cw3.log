@@ -1,15 +1,15 @@
-[1/12] Scenario103: handled 308/401, deadlines met 76.808%, 2.95 s, valid
-[2/12] Scenario104: handled 305/404, deadlines met 75.495%, 3.04 s, valid
-[3/12] Scenario105: handled 304/404, deadlines met 75.248%, 3.1 s, valid
-[4/12] Scenario106: handled 321/411, deadlines met 78.102%, 3.23 s, valid
-[5/12] Scenario107: handled 282/386, deadlines met 73.057%, 3.29 s, valid
-[6/12] Scenario108: handled 293/409, deadlines met 71.638%, 2.95 s, valid
-[7/12] Scenario109: handled 300/400, deadlines met 75.0%, 3.35 s, valid
-[8/12] Scenario110: handled 314/406, deadlines met 77.34%, 3.34 s, valid
-[9/12] Scenario111: handled 285/411, deadlines met 69.343%, 2.97 s, valid
-[10/12] Scenario112: handled 304/414, deadlines met 73.43%, 3.05 s, valid
-[11/12] Scenario113: handled 309/438, deadlines met 70.548%, 3.56 s, valid
-[12/12] Scenario114: handled 295/388, deadlines met 76.031%, 2.95 s, valid
+[1/12] Scenario103: handled 308/401, deadlines met 76.808%, 2.77 s, valid
+[2/12] Scenario104: handled 305/404, deadlines met 75.495%, 3.14 s, valid
+[3/12] Scenario105: handled 304/404, deadlines met 75.248%, 3.03 s, valid
+[4/12] Scenario106: handled 321/411, deadlines met 78.102%, 3.2 s, valid
+[5/12] Scenario107: handled 282/386, deadlines met 73.057%, 3.34 s, valid
+[6/12] Scenario108: handled 293/409, deadlines met 71.638%, 3.07 s, valid
+[7/12] Scenario109: handled 300/400, deadlines met 75.0%, 3.47 s, valid
+[8/12] Scenario110: handled 314/406, deadlines met 77.34%, 3.45 s, valid
+[9/12] Scenario111: handled 285/411, deadlines met 69.343%, 3.06 s, valid
+[10/12] Scenario112: handled 304/414, deadlines met 73.43%, 3.15 s, valid
+[11/12] Scenario113: handled 309/438, deadlines met 70.548%, 3.66 s, valid
+[12/12] Scenario114: handled 295/388, deadlines met 76.031%, 3.05 s, valid
 
 measure                             mean         std         min         max
 incidents                        406.000      13.280     386.000     438.000
@@ -30,5 +30,5 @@ unhandled_NO_CAPABLE               0.000       0.000       0.000       0.000
 unhandled_NO_ROUTE                 0.000       0.000       0.000       0.000
 unhandled_DEADLINE                97.583      12.406      84.000     120.000
 unhandled_OFF_DUTY                 6.750       3.019       2.000      13.000
-runtime_s                          3.148       0.202       2.950       3.560
+runtime_s                          3.199       0.242       2.770       3.660
 Wrote results/validation/val_cw3/days.csv, results/validation/val_cw3/summary.txt and one folder per day

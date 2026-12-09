@@ -1,6 +1,6 @@
 Run: teams_off
 Command: python -m experiments.evaluate_days Generated --split validation --label teams_off --results-dir results --jobs 8 --limit 6 --config configs/single_responder_only.json --set reposition=off
-Git commit: 44aa28c (with uncommitted changes)
+Git commit: 74b3d71
 Days: 6 (validation) from Generated
 Config: {"allocation_mode": "auto", "allow_teams": false, "compare_decimals": 9, "critical_weight": 10.0, "day_end": 43200.0, "deadline_mode": "hard", "deadline_tolerance": 1e-09, "demand_model": "models/demand_mlp.npz", "enumeration_cap": 1000000, "max_move_time": 600.0, "max_team_options": 5, "min_move_gain": 2.0, "objective_order": "metric_major", "output_dir": ".", "pricing_mode": "expected_evidence_only", "relax_on_deadline": true, "release_step": 60.0, "reposition": "off", "risk_flag_threshold": 0.2, "status_multipliers": {"Congested": 1.5, "Open": 1.0}, "threshold_levels": [0.3, 0.6, 0.9], "traffic_multipliers": {"High": 1.25, "Low": 1.0, "Medium": 1.1}, "unreported_weather_mode": "prior", "validate_after_run": true, "wait_tiebreak_latest_deadline": true}
 Parameters: deadline_mode=hard, deadline_tolerance=1e-09, pricing_mode=expected_evidence_only, relax_on_deadline=true, threshold_levels=0.3/0.6/0.9, status_multipliers=Open:1.0/Congested:1.5, traffic_multipliers=Low:1.0/Medium:1.1/High:1.25, objective_order=metric_major, wait_tiebreak_latest_deadline=true, allow_teams=false, max_team_options=5, release_step=60, day_end=43200
@@ -25,4 +25,4 @@ unhandled_NO_CAPABLE               0.000       0.000       0.000       0.000
 unhandled_NO_ROUTE                 0.000       0.000       0.000       0.000
 unhandled_DEADLINE                94.833       7.195      84.000     104.000
 unhandled_OFF_DUTY                 3.667       1.751       1.000       6.000
-runtime_s                          0.893       0.215       0.710       1.280
+runtime_s                          0.900       0.125       0.760       1.090

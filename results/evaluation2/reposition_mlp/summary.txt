@@ -1,6 +1,6 @@
 Run: reposition_mlp
 Command: python -m experiments.evaluate_days Evaluation2 --split evaluation --label reposition_mlp --results-dir results/evaluation2 --jobs 8
-Git commit: 44aa28c (with uncommitted changes)
+Git commit: 74b3d71
 Days: 8 (evaluation) from Evaluation2
 Config: {"allocation_mode": "auto", "allow_teams": true, "compare_decimals": 9, "critical_weight": 10.0, "day_end": 43200.0, "deadline_mode": "hard", "deadline_tolerance": 1e-09, "demand_model": "models/demand_mlp.npz", "enumeration_cap": 1000000, "max_move_time": 600.0, "max_team_options": 5, "min_move_gain": 2.0, "objective_order": "metric_major", "output_dir": ".", "pricing_mode": "expected_evidence_only", "relax_on_deadline": true, "release_step": 60.0, "reposition": "mlp", "risk_flag_threshold": 0.2, "status_multipliers": {"Congested": 1.5, "Open": 1.0}, "threshold_levels": [0.3, 0.6, 0.9], "traffic_multipliers": {"High": 1.25, "Low": 1.0, "Medium": 1.1}, "unreported_weather_mode": "prior", "validate_after_run": true, "wait_tiebreak_latest_deadline": true}
 Parameters: deadline_mode=hard, deadline_tolerance=1e-09, pricing_mode=expected_evidence_only, relax_on_deadline=true, threshold_levels=0.3/0.6/0.9, status_multipliers=Open:1.0/Congested:1.5, traffic_multipliers=Low:1.0/Medium:1.1/High:1.25, objective_order=metric_major, wait_tiebreak_latest_deadline=true, allow_teams=true, max_team_options=5, release_step=60, day_end=43200, reposition=mlp, critical_weight=10, min_move_gain=2, max_move_time=600
@@ -25,4 +25,4 @@ unhandled_NO_CAPABLE               0.000       0.000       0.000       0.000
 unhandled_NO_ROUTE                 0.000       0.000       0.000       0.000
 unhandled_DEADLINE                87.500      10.156      75.000     101.000
 unhandled_OFF_DUTY                 5.375       1.506       4.000       8.000
-runtime_s                          2.542       0.290       2.150       3.080
+runtime_s                          2.617       0.264       2.200       3.010

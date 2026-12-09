@@ -1,10 +1,10 @@
 $ /home/void/personal/ai/assignment/StormDispatch/venv/bin/python -m experiments.evaluate_days Generated --split validation --label teams_on --results-dir results --jobs 8 --limit 6 --config configs/no_reposition.json
 [1/6] Scenario97: handled 295/379, deadlines met 77.836%, 1.09 s, valid
-[2/6] Scenario100: handled 312/416, deadlines met 75.0%, 1.18 s, valid
-[3/6] Scenario99: handled 332/442, deadlines met 75.113%, 1.3 s, valid
-[4/6] Scenario98: handled 306/421, deadlines met 72.684%, 1.36 s, valid
-[5/6] Scenario102: handled 295/371, deadlines met 79.515%, 1.86 s, valid
-[6/6] Scenario101: handled 292/391, deadlines met 74.68%, 1.93 s, valid
+[2/6] Scenario101: handled 292/391, deadlines met 74.68%, 1.21 s, valid
+[3/6] Scenario100: handled 312/416, deadlines met 75.0%, 1.24 s, valid
+[4/6] Scenario98: handled 306/421, deadlines met 72.684%, 1.28 s, valid
+[5/6] Scenario102: handled 295/371, deadlines met 79.515%, 1.93 s, valid
+[6/6] Scenario99: handled 332/442, deadlines met 75.113%, 2.08 s, valid
 
 measure                             mean         std         min         max
 incidents                        403.333      27.413     371.000     442.000
@@ -25,15 +25,15 @@ unhandled_NO_CAPABLE               0.000       0.000       0.000       0.000
 unhandled_NO_ROUTE                 0.000       0.000       0.000       0.000
 unhandled_DEADLINE                93.833      14.662      72.000     109.000
 unhandled_OFF_DUTY                 4.167       1.835       2.000       6.000
-runtime_s                          1.453       0.355       1.090       1.930
+runtime_s                          1.472       0.421       1.090       2.080
 Wrote results/teams_on/days.csv, results/teams_on/summary.txt and one folder per day
 $ /home/void/personal/ai/assignment/StormDispatch/venv/bin/python -m experiments.evaluate_days Generated --split validation --label teams_off --results-dir results --jobs 8 --limit 6 --config configs/single_responder_only.json --set reposition=off
-[1/6] Scenario101: handled 288/391, deadlines met 73.657%, 0.71 s, valid
-[2/6] Scenario97: handled 289/379, deadlines met 76.253%, 0.73 s, valid
-[3/6] Scenario98: handled 319/421, deadlines met 75.772%, 0.77 s, valid
-[4/6] Scenario100: handled 316/416, deadlines met 75.962%, 0.9 s, valid
-[5/6] Scenario102: handled 282/371, deadlines met 76.011%, 0.97 s, valid
-[6/6] Scenario99: handled 335/442, deadlines met 75.792%, 1.28 s, valid
+[1/6] Scenario97: handled 289/379, deadlines met 76.253%, 0.78 s, valid
+[2/6] Scenario101: handled 288/391, deadlines met 73.657%, 0.76 s, valid
+[3/6] Scenario100: handled 316/416, deadlines met 75.962%, 0.87 s, valid
+[4/6] Scenario98: handled 319/421, deadlines met 75.772%, 0.92 s, valid
+[5/6] Scenario102: handled 282/371, deadlines met 76.011%, 0.98 s, valid
+[6/6] Scenario99: handled 335/442, deadlines met 75.792%, 1.09 s, valid
 
 measure                             mean         std         min         max
 incidents                        403.333      27.413     371.000     442.000
@@ -54,7 +54,7 @@ unhandled_NO_CAPABLE               0.000       0.000       0.000       0.000
 unhandled_NO_ROUTE                 0.000       0.000       0.000       0.000
 unhandled_DEADLINE                94.833       7.195      84.000     104.000
 unhandled_OFF_DUTY                 3.667       1.751       1.000       6.000
-runtime_s                          0.893       0.215       0.710       1.280
+runtime_s                          0.900       0.125       0.760       1.090
 Wrote results/teams_off/days.csv, results/teams_off/summary.txt and one folder per day
 $ /home/void/personal/ai/assignment/StormDispatch/venv/bin/python -m experiments.compare_runs results/teams_on results/teams_off --output results/teams_comparison.md
 Reference: teams_on

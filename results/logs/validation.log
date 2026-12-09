@@ -3,9 +3,9 @@ $ /home/void/personal/ai/assignment/StormDispatch/venv/bin/python -m experiments
 confirm_base: done in 10 s
 confirm_cw10: done in 16 s
 val_base: done in 19 s
-val_cw10: done in 36 s
+val_cw10: done in 37 s
 val_cw3: done in 40 s
-val_cw20: done in 43 s
+val_cw20: done in 44 s
 
 Reference: val_base
 

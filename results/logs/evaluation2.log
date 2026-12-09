@@ -1,5 +1,4 @@
 $ /home/void/personal/ai/assignment/StormDispatch/venv/bin/python -m experiments.evaluate_final --jobs 8
-Warning: there are uncommitted changes; the summaries will say so
 baseline: done in 3 s
 reposition_mlp: done in 4 s
 reposition_historical: done in 4 s

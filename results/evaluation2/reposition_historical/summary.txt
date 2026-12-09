@@ -1,6 +1,6 @@
 Run: reposition_historical
 Command: python -m experiments.evaluate_days Evaluation2 --split evaluation --label reposition_historical --results-dir results/evaluation2 --jobs 8 --config configs/reposition_historical.json
-Git commit: 44aa28c (with uncommitted changes)
+Git commit: 74b3d71
 Days: 8 (evaluation) from Evaluation2
 Config: {"allocation_mode": "auto", "allow_teams": true, "compare_decimals": 9, "critical_weight": 10.0, "day_end": 43200.0, "deadline_mode": "hard", "deadline_tolerance": 1e-09, "demand_model": "models/demand_mlp.npz", "enumeration_cap": 1000000, "max_move_time": 600.0, "max_team_options": 5, "min_move_gain": 2.0, "objective_order": "metric_major", "output_dir": ".", "pricing_mode": "expected_evidence_only", "relax_on_deadline": true, "release_step": 60.0, "reposition": "historical", "risk_flag_threshold": 0.2, "status_multipliers": {"Congested": 1.5, "Open": 1.0}, "threshold_levels": [0.3, 0.6, 0.9], "traffic_multipliers": {"High": 1.25, "Low": 1.0, "Medium": 1.1}, "unreported_weather_mode": "prior", "validate_after_run": true, "wait_tiebreak_latest_deadline": true}
 Parameters: deadline_mode=hard, deadline_tolerance=1e-09, pricing_mode=expected_evidence_only, relax_on_deadline=true, threshold_levels=0.3/0.6/0.9, status_multipliers=Open:1.0/Congested:1.5, traffic_multipliers=Low:1.0/Medium:1.1/High:1.25, objective_order=metric_major, wait_tiebreak_latest_deadline=true, allow_teams=true, max_team_options=5, release_step=60, day_end=43200, reposition=historical, critical_weight=10, min_move_gain=2, max_move_time=600
@@ -25,4 +25,4 @@ unhandled_NO_CAPABLE               0.000       0.000       0.000       0.000
 unhandled_NO_ROUTE                 0.000       0.000       0.000       0.000
 unhandled_DEADLINE                91.375      12.614      74.000     116.000
 unhandled_OFF_DUTY                 5.625       1.685       3.000       8.000
-runtime_s                          2.171       0.303       1.750       2.610
+runtime_s                          2.236       0.306       1.800       2.680

@@ -1,11 +1,11 @@
-[1/8] Scenario5: handled 283/375, deadlines met 75.467%, 1.75 s, valid
-[2/8] Scenario8: handled 294/374, deadlines met 78.61%, 1.85 s, valid
-[3/8] Scenario3: handled 288/385, deadlines met 74.805%, 1.97 s, valid
-[4/8] Scenario6: handled 289/379, deadlines met 76.253%, 2.15 s, valid
-[5/8] Scenario2: handled 323/413, deadlines met 78.208%, 2.19 s, valid
-[6/8] Scenario1: handled 310/431, deadlines met 71.926%, 2.43 s, valid
-[7/8] Scenario7: handled 296/397, deadlines met 74.559%, 2.42 s, valid
-[8/8] Scenario4: handled 309/414, deadlines met 74.638%, 2.61 s, valid
+[1/8] Scenario5: handled 283/375, deadlines met 75.467%, 1.8 s, valid
+[2/8] Scenario8: handled 294/374, deadlines met 78.61%, 1.91 s, valid
+[3/8] Scenario3: handled 288/385, deadlines met 74.805%, 2.05 s, valid
+[4/8] Scenario2: handled 323/413, deadlines met 78.208%, 2.27 s, valid
+[5/8] Scenario6: handled 289/379, deadlines met 76.253%, 2.24 s, valid
+[6/8] Scenario7: handled 296/397, deadlines met 74.559%, 2.38 s, valid
+[7/8] Scenario1: handled 310/431, deadlines met 71.926%, 2.56 s, valid
+[8/8] Scenario4: handled 309/414, deadlines met 74.638%, 2.68 s, valid
 
 measure                             mean         std         min         max
 incidents                        396.000      21.294     374.000     431.000
@@ -26,5 +26,5 @@ unhandled_NO_CAPABLE               0.000       0.000       0.000       0.000
 unhandled_NO_ROUTE                 0.000       0.000       0.000       0.000
 unhandled_DEADLINE                91.375      12.614      74.000     116.000
 unhandled_OFF_DUTY                 5.625       1.685       3.000       8.000
-runtime_s                          2.171       0.303       1.750       2.610
+runtime_s                          2.236       0.306       1.800       2.680
 Wrote results/evaluation2/reposition_historical/days.csv, results/evaluation2/reposition_historical/summary.txt and one folder per day
