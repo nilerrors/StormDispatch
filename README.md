@@ -23,7 +23,27 @@ always reproduce the same incidents.
 ```
 python incident_generator.py --seed 42 --training 96 --validation 24 --output Generated
 python incident_generator.py --seed 73 --evaluation 8 --output Evaluation
+python incident_generator.py --seed 2027 --evaluation 8 --output Evaluation2
 ```
+
+### Reproducing every result in one command
+
+```
+python -m experiments.reproduce              # or: --jobs 8, --steps validation evaluation2, --retrain
+```
+
+This makes everything in `results/` and `models/` again, also from a checkout without `Generated/`, `Evaluation/`,
+`Evaluation2/`, `results/` or `models/`. In order: generate the missing day sets (seeds 42, 73 and 2027); train the
+predictor if `models/demand_mlp.npz` is missing (or with `--retrain`); the predictor errors on both evaluation sets
+(`results/predictor/`); teams versus single responders (`results/teams_on`, `teams_off`, `teams_comparison.md`); the
+critical_weight validation (`results/validation/`); the first evaluation with critical_weight 3, as it was run
+(`results/evaluation1/`); the final evaluation (`results/evaluation2/`); and the analyses (`results/analysis/`). Every
+step logs to `results/logs/<step>.log`. Each step is one of the commands in the sections below.
+
+The planner is deterministic: from a clean checkout with `results/` and `models/` deleted, all plans, statistics,
+move files, comparisons and analyses came out byte for byte the same; only runtimes and the recorded git commit differ.
+Retraining on another machine changes the weights only in the last digits (about 1e-15, a different floating-point
+library), and gave the same plans on every day.
 
 `tests/data/` holds the three small Assignment 1 scenarios used by the tests (another folder can be given with the
 environment variable `ERS_SCENARIOS_DIR`).
@@ -389,7 +409,8 @@ experiments/           evaluate_days.py: run many generated days; compare_runs.p
                        validate_critical_weight.py: the critical_weight comparison in parallel;
                        evaluate_final.py: the final evaluation on new held-out days;
                        analyse.py: why deadlines are missed, and what the moves do;
-                       train_demand.py: train and check the predictor
+                       train_demand.py: train and check the predictor;
+                       reproduce.py: every step above in one command
 models/                the trained demand predictor (demand_mlp.npz) and its training record (demand_mlp.json)
 city/                  the fixed Assignment 2 city (graph, responders, shifts, road inputs)
 incident_generator.py  supplied incident generator (with demand_process.py; see GENERATOR_README.md)
