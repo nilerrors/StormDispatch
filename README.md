@@ -244,7 +244,9 @@ loss on the 24 validation days (early stopping). It writes `models/demand_mlp.np
 and the historical lookup table) and `models/demand_mlp.json` (command, git commit, hyperparameters, training history
 and validation errors). `report` gives the errors of the frozen model on other days. Both compare the network with three
 simple predictors: the zone's count in the last hour, its rate so far today, and its mean at that hour over the
-training days.
+training days. `report` also prints the mean target per zone output: the generator draws arrivals with exponential
+gaps at a rate that is constant within a phase, so a count is close to Poisson given its rate, and then no predictor
+can have a lower mean squared error than the mean count (the variance of a Poisson count equals its mean).
 
 The prediction drives one decision: repositioning (`ers/reposition.py`, on by default).
 After every decision moment, a responder that is free, on duty and not chosen for an incident may move to the anchor
@@ -265,7 +267,8 @@ city stops with an error, because its zones and demand patterns would not apply 
 `critical_weight` decides how strongly predicted Critical incidents steer the moves. It was first 3.0 and is now 10.0.
 The history, in order:
 
-1. `critical_weight` 3 and `min_move_gain` 2 were chosen on the first 6 validation days (Scenario97 to 102).
+1. `critical_weight` 3 and `min_move_gain` 2 were set by hand and only looked at on the first 6 validation days
+   (Scenario97 to 102); no other values were run there. `min_move_gain` has not been tuned since.
 2. The first evaluation (8 evaluation days, seed 73, in `results/evaluation1/`) showed that repositioning with these
    settings hurt Critical incidents: 41.8 % met without repositioning, 35.1 % with it, worse on 7 of the 8 days, while
    High and Medium improved slightly.
@@ -310,10 +313,6 @@ Weight 10 was best for Critical and overall on the 12 days and was chosen; 20 mo
 is almost 2 percentage points, and every move changes the rest of the day, so the Critical effect varies strongly from
 day to day; the validation days and the first evaluation days even disagree on its sign for weight 3. The effect of
 repositioning on Critical incidents is therefore uncertain, and the final evaluation is reported with that caveat.
-
-A simple reservation rule was also tried on the same 12 days (a Medium or Low incident may not take a Rescue responder
-if fewer than K would stay free): it shifts deadlines from Medium and Low to Critical but costs far more (K = 5:
-Critical +5.6, Medium -15.9, overall -6.3), so it was not adopted.
 
 The final evaluation, on new held-out days, runs with one command (from the repository root, with no uncommitted
 changes, so that every `summary.txt` records the committed code):

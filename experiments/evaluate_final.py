@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from experiments.compare_runs import main as compare_main
+from experiments.evaluate_days import CODE_STATUS
 from experiments.validate_critical_weight import run_commands
 
 RUNS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -48,7 +49,7 @@ def run_command(label: str, arguments: Sequence[str], days_root: str, results_di
 
 def uncommitted_changes() -> bool:
     try:
-        return bool(subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True,
+        return bool(subprocess.run(CODE_STATUS, capture_output=True,
                                    text=True, check=True).stdout.strip())
     except (OSError, subprocess.CalledProcessError):
         return False

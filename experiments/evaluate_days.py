@@ -150,10 +150,15 @@ def summary_lines(rows: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+# Changes to the code or configuration, not to results/: the runs themselves rewrite results/, so a run that follows
+# another one would otherwise always be recorded as "with uncommitted changes".
+CODE_STATUS = ["git", "status", "--porcelain", "--untracked-files=no", "--", ".", ":(exclude)results"]
+
+
 def git_commit() -> str:
     try:
         commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True,
+        dirty = subprocess.run(CODE_STATUS, capture_output=True, text=True,
                                check=True).stdout.strip()
         return commit + (" (with uncommitted changes)" if dirty else "")
     except (OSError, subprocess.CalledProcessError):

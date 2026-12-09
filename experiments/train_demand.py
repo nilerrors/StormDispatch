@@ -117,6 +117,10 @@ def command_report(args: argparse.Namespace) -> int:
     x, y, t = build_samples(days, model.zones, model.spec, args.sample_step)
     print(f"{len(days)} {args.split} days ({len(x)} samples); mean squared error:")
     print(table(comparison(model, x, y, t)))
+    zones = model.zones.count
+    # If a count is Poisson given its (unknown) rate, no predictor has a lower mean squared error than the mean count.
+    print(f"mean target per zone output (error floor for Poisson counts): incidents {y[:, :zones].mean():.4f}, "
+          f"critical {y[:, zones:].mean():.4f}")
     return 0
 
 

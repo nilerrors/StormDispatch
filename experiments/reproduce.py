@@ -42,6 +42,8 @@ import time
 from pathlib import Path
 from typing import Optional, Sequence
 
+from experiments.evaluate_days import CODE_STATUS
+
 PYTHON = sys.executable
 DAY_SETS = (
     ("Generated", ("--seed", "42", "--training", "96", "--validation", "24")),
@@ -127,7 +129,7 @@ def run_step(step: str, commands: list[tuple[list[str], Optional[Path]]], log_pa
 
 def uncommitted_changes() -> bool:
     try:
-        return bool(subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True,
+        return bool(subprocess.run(CODE_STATUS, capture_output=True,
                                    text=True, check=True).stdout.strip())
     except (OSError, subprocess.CalledProcessError):
         return False
