@@ -315,6 +315,28 @@ python -m experiments.evaluate_days Evaluation2 --split evaluation --label repos
 python -m experiments.compare_runs results/evaluation2/baseline results/evaluation2/reposition_mlp results/evaluation2/reposition_historical --output results/evaluation2/comparison.md
 ```
 
+### What repositioning does
+
+Two analyses explain the evaluation results; they only observe the system and read results:
+
+```
+python -m experiments.analyse misses Evaluation2 --split evaluation
+python -m experiments.analyse moves results/evaluation2/reposition_mlp results/evaluation2/baseline Evaluation2
+```
+
+`misses` re-runs every day without and with repositioning (days in parallel, `--jobs`) and puts every incident that no
+team can reach in time into one category, at the moment it becomes unhandled: free responders with the needed skills
+were too far (`free_but_far`); the skilled responders were busy, at least one driving a move (`busy_moving`); busy, at
+least one on a lower-priority incident (`busy_lower`); or all busy on incidents of the same or higher priority
+(`busy_same_or_higher`). Other reasons are counted as they are. The analysis wraps the eligibility check, the decision
+step and the move step to observe them; a test checks that the plan stays the same. It writes
+`results/analysis/misses.csv` (per day) and `misses.txt` (totals per priority).
+
+`moves` reads `plan.json` and `repositions.json` of a repositioning run: moves per day and per hour, trip times, the
+zones moved to, what follows each move (an assignment from the anchor, another move, or nothing), the waiting time
+before that assignment and its priority, and the driving time per assignment compared with a reference run. It writes
+`results/analysis/moves.txt`.
+
 ## Tests, validation and evaluation
 
 ```
@@ -366,6 +388,7 @@ configs/               example configuration files
 experiments/           evaluate_days.py: run many generated days; compare_runs.py: compare runs day by day;
                        validate_critical_weight.py: the critical_weight comparison in parallel;
                        evaluate_final.py: the final evaluation on new held-out days;
+                       analyse.py: why deadlines are missed, and what the moves do;
                        train_demand.py: train and check the predictor
 models/                the trained demand predictor (demand_mlp.npz) and its training record (demand_mlp.json)
 city/                  the fixed Assignment 2 city (graph, responders, shifts, road inputs)
