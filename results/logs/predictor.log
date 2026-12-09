@@ -1,0 +1,4 @@
+$ /home/void/personal/ai/assignment/StormDispatch/venv/bin/python -m experiments.train_demand report models/demand_mlp.npz Evaluation --split evaluation
+(output in results/predictor/evaluation1.txt)
+$ /home/void/personal/ai/assignment/StormDispatch/venv/bin/python -m experiments.train_demand report models/demand_mlp.npz Evaluation2 --split evaluation
+(output in results/predictor/evaluation2.txt)

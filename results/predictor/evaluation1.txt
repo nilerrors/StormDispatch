@@ -1,0 +1,6 @@
+8 evaluation days (536 samples); mean squared error:
+predictor      all outputs   incidents    critical
+mlp                 2.0309      3.7226      0.3393
+historical          3.9168      7.4250      0.4085
+last_hour           5.7179     10.7094      0.7263
+today_rate          4.9205      9.3317      0.5093

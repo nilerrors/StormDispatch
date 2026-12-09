@@ -1,0 +1,70 @@
+$ /home/void/personal/ai/assignment/StormDispatch/venv/bin/python -m experiments.evaluate_days Generated --split validation --label teams_on --results-dir results --jobs 8 --limit 6 --config configs/no_reposition.json
+[1/6] Scenario97: handled 295/379, deadlines met 77.836%, 1.09 s, valid
+[2/6] Scenario100: handled 312/416, deadlines met 75.0%, 1.18 s, valid
+[3/6] Scenario99: handled 332/442, deadlines met 75.113%, 1.3 s, valid
+[4/6] Scenario98: handled 306/421, deadlines met 72.684%, 1.36 s, valid
+[5/6] Scenario102: handled 295/371, deadlines met 79.515%, 1.86 s, valid
+[6/6] Scenario101: handled 292/391, deadlines met 74.68%, 1.93 s, valid
+
+measure                             mean         std         min         max
+incidents                        403.333      27.413     371.000     442.000
+handled                          305.333      15.148     292.000     332.000
+deadlines_met_percent             75.805       2.450      72.684      79.515
+average_response_time            538.468      21.053     516.994     567.665
+responders_used                   30.000       0.000      30.000      30.000
+team_incidents                    43.333       8.524      31.000      52.000
+teammate_wait_total             9508.206    2348.781    7457.863   12508.233
+average_release_delay             26.476       0.819      25.177      27.300
+moves                              0.000       0.000       0.000       0.000
+move_time_total                    0.000       0.000       0.000       0.000
+met_percent_Critical              42.902       6.503      31.429      49.153
+met_percent_High                  75.734       2.658      71.795      79.245
+met_percent_Medium                83.167       5.551      75.776      91.837
+met_percent_Low                   86.728       5.704      77.027      94.118
+unhandled_NO_CAPABLE               0.000       0.000       0.000       0.000
+unhandled_NO_ROUTE                 0.000       0.000       0.000       0.000
+unhandled_DEADLINE                93.833      14.662      72.000     109.000
+unhandled_OFF_DUTY                 4.167       1.835       2.000       6.000
+runtime_s                          1.453       0.355       1.090       1.930
+Wrote results/teams_on/days.csv, results/teams_on/summary.txt and one folder per day
+$ /home/void/personal/ai/assignment/StormDispatch/venv/bin/python -m experiments.evaluate_days Generated --split validation --label teams_off --results-dir results --jobs 8 --limit 6 --config configs/single_responder_only.json --set reposition=off
+[1/6] Scenario101: handled 288/391, deadlines met 73.657%, 0.71 s, valid
+[2/6] Scenario97: handled 289/379, deadlines met 76.253%, 0.73 s, valid
+[3/6] Scenario98: handled 319/421, deadlines met 75.772%, 0.77 s, valid
+[4/6] Scenario100: handled 316/416, deadlines met 75.962%, 0.9 s, valid
+[5/6] Scenario102: handled 282/371, deadlines met 76.011%, 0.97 s, valid
+[6/6] Scenario99: handled 335/442, deadlines met 75.792%, 1.28 s, valid
+
+measure                             mean         std         min         max
+incidents                        403.333      27.413     371.000     442.000
+handled                          304.833      21.405     282.000     335.000
+deadlines_met_percent             75.575       0.955      73.657      76.253
+average_response_time            493.404      27.086     470.278     528.465
+responders_used                   30.000       0.000      30.000      30.000
+team_incidents                     0.000       0.000       0.000       0.000
+teammate_wait_total                0.000       0.000       0.000       0.000
+average_release_delay             26.315       0.925      25.265      27.705
+moves                              0.000       0.000       0.000       0.000
+move_time_total                    0.000       0.000       0.000       0.000
+met_percent_Critical              41.694       8.994      31.481      57.627
+met_percent_High                  72.297       3.027      69.231      78.125
+met_percent_Medium                85.050       3.698      80.745      89.796
+met_percent_Low                   87.344       1.156      86.364      89.231
+unhandled_NO_CAPABLE               0.000       0.000       0.000       0.000
+unhandled_NO_ROUTE                 0.000       0.000       0.000       0.000
+unhandled_DEADLINE                94.833       7.195      84.000     104.000
+unhandled_OFF_DUTY                 3.667       1.751       1.000       6.000
+runtime_s                          0.893       0.215       0.710       1.280
+Wrote results/teams_off/days.csv, results/teams_off/summary.txt and one folder per day
+$ /home/void/personal/ai/assignment/StormDispatch/venv/bin/python -m experiments.compare_runs results/teams_on results/teams_off --output results/teams_comparison.md
+Reference: teams_on
+
+| run | measure | days | reference | run | difference | standard error | better / worse |
+|---|---|---|---|---|---|---|---|
+| teams_off | deadlines_met_percent | 6 | 75.80 | 75.57 | -0.23 | 0.94 | 3 / 3 |
+| teams_off | met_percent_Critical | 6 | 42.90 | 41.69 | -1.21 | 3.95 | 2 / 4 |
+| teams_off | met_percent_High | 6 | 75.73 | 72.30 | -3.44 | 1.58 | 1 / 5 |
+| teams_off | met_percent_Medium | 6 | 83.17 | 85.05 | +1.88 | 0.94 | 5 / 1 |
+| teams_off | met_percent_Low | 6 | 86.73 | 87.34 | +0.62 | 2.27 | 2 / 3 |
+| teams_off | average_response_time | 6 | 538.47 | 493.40 | -45.06 | 4.02 | 6 / 0 |
+| teams_off | moves | 6 | 0.00 | 0.00 | +0.00 | 0.00 | 0 / 0 |

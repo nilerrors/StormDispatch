@@ -1,9 +1,9 @@
-[1/6] Scenario115: handled 295/401, deadlines met 73.566%, 78.65 s, valid
-[2/6] Scenario116: handled 294/386, deadlines met 76.166%, 317.04 s, valid
-[3/6] Scenario117: handled 317/436, deadlines met 72.706%, 27.14 s, valid
-[4/6] Scenario118: handled 301/406, deadlines met 74.138%, 496.31 s, valid
-[5/6] Scenario119: handled 323/428, deadlines met 75.467%, 90.63 s, valid
-[6/6] Scenario120: handled 326/440, deadlines met 74.091%, 8.01 s, valid
+[1/6] Scenario115: handled 295/401, deadlines met 73.566%, 1.43 s, valid
+[2/6] Scenario116: handled 294/386, deadlines met 76.166%, 1.38 s, valid
+[3/6] Scenario117: handled 317/436, deadlines met 72.706%, 1.65 s, valid
+[4/6] Scenario118: handled 301/406, deadlines met 74.138%, 1.6 s, valid
+[5/6] Scenario119: handled 323/428, deadlines met 75.467%, 1.61 s, valid
+[6/6] Scenario120: handled 326/440, deadlines met 74.091%, 1.45 s, valid
 
 measure                             mean         std         min         max
 incidents                        416.167      21.656     386.000     440.000
@@ -24,5 +24,5 @@ unhandled_NO_CAPABLE               0.000       0.000       0.000       0.000
 unhandled_NO_ROUTE                 0.000       0.000       0.000       0.000
 unhandled_DEADLINE               101.167      10.362      87.000     118.000
 unhandled_OFF_DUTY                 5.667       3.077       1.000      10.000
-runtime_s                        169.630     194.624       8.010     496.310
+runtime_s                          1.520       0.113       1.380       1.650
 Wrote results/validation/confirm_base/days.csv, results/validation/confirm_base/summary.txt and one folder per day
