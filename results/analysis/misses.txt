@@ -1,0 +1,10 @@
+Missed incidents over 8 evaluation days of Evaluation2, per category (no_reposition -> reposition)
+
+category                      Critical            High          Medium             Low
+free_but_far              122 -> 89        51 -> 38        23 -> 15        10 -> 7    
+busy_moving                 0 -> 47         0 -> 33         0 -> 19         0 -> 4    
+busy_lower                135 -> 108      147 -> 140       92 -> 71         0 -> 0    
+busy_same_or_higher         0 -> 0          2 -> 3         78 -> 67        66 -> 59   
+OFF_DUTY                    9 -> 9         12 -> 13        13 -> 13         8 -> 8    
+NO_ROUTE                    0 -> 0          0 -> 0          0 -> 0          0 -> 0    
+NO_CAPABLE                  0 -> 0          0 -> 0          0 -> 0          0 -> 0    
