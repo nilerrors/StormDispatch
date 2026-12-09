@@ -3,10 +3,11 @@ import random
 
 import pytest
 
-from ers.allocation import (CapExceeded, allocate, canonical_order, next_chunk_size, objective_key)
+from ers.allocation import (CapExceeded, Enumeration, allocate, canonical_order, next_chunk_size, objective_key,
+                            option_key)
 from ers.config import Config
 from ers.models import Incident
-from ers.state import Option
+from ers.state import Leg, Option
 from tests.baselines import greedy_allocate
 
 
@@ -265,3 +266,57 @@ def test_objective_key_by_hand_priority_major():
     assert key == (((0, 0.0, 1, 10.0), (1, -50.0, 0, 30.0), (0, 0.0, 0, 0.0), (0, 0.0, 0, 0.0)),
                    2, ((0, "R1"), (0, "R2"), (1, "")))
 
+
+
+# ---------------------------------------------------------------- the optimised search equals the plain one
+def plain_search(incidents, eligible, config):
+    """The search before the optimisation: objective_key from scratch at every complete assignment."""
+    ordered = canonical_order(incidents)
+    options = {i.id: sorted(eligible.get(i.id, []), key=option_key) for i in ordered}
+    best = {"key": None, "chosen": {}, "visited": 0}
+
+    def extend(index, chosen, used):
+        if index == len(ordered):
+            best["visited"] += 1
+            key = objective_key(chosen, ordered, config)
+            if best["key"] is None or key < best["key"]:
+                best["key"], best["chosen"] = key, dict(chosen)
+            return
+        incident = ordered[index]
+        for option in options[incident.id]:
+            if option.members & used:
+                continue
+            chosen[incident.id] = option
+            extend(index + 1, chosen, used | option.members)
+            del chosen[incident.id]
+        extend(index + 1, chosen, used)
+
+    extend(0, {}, frozenset())
+    return best
+
+
+@pytest.mark.parametrize("order", ["metric_major", "priority_major"])
+@pytest.mark.parametrize("seed", range(40))
+def test_optimised_search_equals_plain_search(seed, order):
+    # What: Enumeration builds the objective incrementally and compares leaves lazily, for speed. On random problems
+    #   (teams of one or two, shared members, ties, waits) it must choose the same assignment with the same objective
+    #   and visit exactly as many complete assignments (the cap depends on that number).
+    rng = random.Random(seed)
+    config = Config(objective_order=order)
+    incidents = [inc(f"I{k}", rng.randrange(4), deadline=rng.choice([20.0, 40.0, 60.0]), timestamp=rng.choice([0.0, 5.0]))
+                 for k in range(rng.randint(1, 5))]
+    responders = [f"R{k}" for k in range(rng.randint(1, 4))]
+    eligible = {}
+    for incident in incidents:
+        options = set()
+        for _ in range(rng.randint(0, 3)):
+            members = rng.sample(responders, rng.randint(1, min(2, len(responders))))
+            options.add(Option(tuple(sorted((Leg(m, 0.0, float(rng.choice([10, 25, 30, 50])), ("A", "B"), 0.3)
+                                             for m in members), key=lambda leg: leg.responder_id))))
+        eligible[incident.id] = sorted(options, key=option_key)
+    enumeration = Enumeration(incidents, eligible, config, cap=None)
+    chosen = enumeration.run()
+    reference = plain_search(incidents, eligible, config)
+    assert chosen == reference["chosen"]
+    assert enumeration.best_key == reference["key"] == objective_key(chosen, canonical_order(incidents), config)
+    assert enumeration.visited == reference["visited"]

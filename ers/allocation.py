@@ -109,7 +109,14 @@ def objective_key(chosen: dict[str, Option], incidents: Sequence[Incident], conf
 
 
 class Enumeration:
-    """Backtracking search over all consistent complete assignments of the given incidents."""
+    """Backtracking search over all consistent complete assignments of the given incidents.
+
+    The objective of every complete assignment equals objective_key(chosen, incidents, config), but it is built up
+    while the search goes down the tree instead of from scratch at every leaf: each step adds one incident's
+    contribution (a wait, or a miss, a response time, team size and ids) and undoes it when stepping back. Incidents
+    are decided in canonical order, so the response times are added in the same order as objective_key adds them,
+    and the floating-point totals are identical. What the search visits, in which order, and the cap are unchanged.
+    """
 
     def __init__(self, incidents: Sequence[Incident], eligible: dict[str, list[Option]],
                  config: Config, cap: Optional[int]) -> None:
@@ -120,35 +127,95 @@ class Enumeration:
         self.visited = 0
         self.best_key: Optional[tuple] = None
         self.best_chosen: dict[str, Option] = {}
+        # Per incident, per option: everything the objective needs, computed once.
+        tolerance = config.deadline_tolerance
+        self.prepared = [[(option, option.members, 0 if meets_deadline(option.arrival, incident.deadline, tolerance) else 1,
+                           option.arrival - incident.timestamp, option.size, (0, option.label))
+                          for option in self.options[incident.id]]
+                         for incident in self.incidents]
 
     def run(self) -> dict[str, Option]:
-        self.extend(0, {}, set())
+        self.chosen: dict[str, Option] = {}
+        self.waits = [0] * NUMBER_OF_CLASSES
+        self.waiting_deadlines: list[list[float]] = [[] for _ in range(NUMBER_OF_CLASSES)]
+        self.misses = [0] * NUMBER_OF_CLASSES
+        self.totals = [0.0] * NUMBER_OF_CLASSES
+        self.committed = 0
+        self.ids: list[tuple[int, str]] = []
+        self.extend(0, set())
         return self.best_chosen
 
-    def extend(self, index: int, chosen: dict[str, Option], used: set[str]) -> None:
+    def extend(self, index: int, used: set[str]) -> None:
         """Decide incident number `index`: give it each unused option in turn, or let it wait."""
         if index == len(self.incidents):
-            self.reached_leaf(chosen)
+            self.reached_leaf()
             return
         incident = self.incidents[index]
-        for option in self.options[incident.id]:
-            if option.members & used:       # a member is already in another team
+        rank = incident.rank
+        for option, members, miss, response, size, id_slot in self.prepared[index]:
+            if members & used:              # a member is already in another team
                 continue
-            chosen[incident.id] = option
-            used |= option.members
-            self.extend(index + 1, chosen, used)
-            used -= option.members
-            del chosen[incident.id]
-        self.extend(index + 1, chosen, used)   # WAIT
+            before = self.totals[rank]
+            self.chosen[incident.id] = option
+            used |= members
+            self.misses[rank] += miss
+            self.totals[rank] = before + response
+            self.committed += size
+            self.ids.append(id_slot)
+            self.extend(index + 1, used)
+            self.ids.pop()
+            self.committed -= size
+            self.totals[rank] = before      # restored exactly, not subtracted (floating point)
+            self.misses[rank] -= miss
+            used -= members
+            del self.chosen[incident.id]
+        self.waits[rank] += 1               # WAIT
+        self.waiting_deadlines[rank].append(incident.deadline)
+        self.ids.append(WAITING)
+        self.extend(index + 1, used)
+        self.ids.pop()
+        self.waiting_deadlines[rank].pop()
+        self.waits[rank] -= 1
 
-    def reached_leaf(self, chosen: dict[str, Option]) -> None:
+    def current_key(self) -> tuple:
+        """objective_key of the assignment on the current path (see objective_key for the meaning)."""
+        config = self.config
+        rounded = [round(total, config.compare_decimals) for total in self.totals]
+        if config.objective_order == "priority_major":
+            classes = tuple((self.waits[r], urgency_of(self.waiting_deadlines[r], config), self.misses[r], rounded[r])
+                            for r in range(NUMBER_OF_CLASSES))
+            return (classes, self.committed, tuple(self.ids))
+        every_waiting_deadline = [deadline for deadlines in self.waiting_deadlines for deadline in deadlines]
+        return (tuple(self.waits), urgency_of(every_waiting_deadline, config), tuple(self.misses), tuple(rounded),
+                self.committed, tuple(self.ids))
+
+    def reached_leaf(self) -> None:
         self.visited += 1
         if self.cap is not None and self.visited > self.cap:
             raise CapExceeded()
-        key = objective_key(chosen, self.incidents, self.config)
-        if self.best_key is None or key < self.best_key:
-            self.best_key = key
-            self.best_chosen = dict(chosen)
+        if self.best_key is None or self.config.objective_order == "priority_major" or self.beats_best():
+            key = self.current_key()
+            if self.best_key is None or key < self.best_key:
+                self.best_key = key
+                self.best_chosen = dict(self.chosen)
+
+    def beats_best(self) -> bool:
+        """current_key() < best_key, deciding on the first component that differs (as tuple comparison does), so
+        later components are only computed when the earlier ones are equal. For metric_major keys:
+        (waits, urgency, misses, rounded totals, committed, ids)."""
+        best = self.best_key
+        config = self.config
+        parts = (lambda: tuple(self.waits),
+                 lambda: urgency_of([d for deadlines in self.waiting_deadlines for d in deadlines], config),
+                 lambda: tuple(self.misses),
+                 lambda: tuple(round(total, config.compare_decimals) for total in self.totals),
+                 lambda: self.committed,
+                 lambda: tuple(self.ids))
+        for index, part in enumerate(parts):
+            value = part()
+            if value != best[index]:
+                return value < best[index]
+        return False
 
 
 def next_chunk_size(option_counts: Sequence[int], cap: int) -> int:
