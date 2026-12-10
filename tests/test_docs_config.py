@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 import run
-from ers.config import Config, config_from_dict, load_config
+from ers.config import Config, load_config
 
 ROOT = Path(__file__).resolve().parent.parent
 README = (ROOT / "README.md").read_text(encoding="utf-8")

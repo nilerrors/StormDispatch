@@ -1,7 +1,7 @@
 import pytest
 
 from ers.loading import load_scenario, read_rows
-from tests.builders import (INCIDENT_HEADER, REPORT_HEADER, TRAFFIC_HEADER, write_scenario)
+from tests.builders import write_scenario
 
 SQUARE = [("A", "B", 100, 10), ("B", "A", 100, 10), ("A", "C", 100, 10), ("C", "A", 100, 10), ("B", "C", 100, 10)]
 # Note: B to C has no reverse road. That is deliberate: roads are not assumed to be symmetric.

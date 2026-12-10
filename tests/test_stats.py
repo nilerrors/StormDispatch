@@ -1,5 +1,3 @@
-import pytest
-
 from ers.config import Config
 from ers.stats import compute_statistics, format_statistics
 from tests.builders import LINE, incident_line, make_world, responder_line, simulate

@@ -7,8 +7,9 @@ Practicum project for Artificial Intelligence (University of Antwerp).
 
 ## Requirements and installation
 
-Python 3.9 or newer (tested with 3.12). The planner uses only the standard library; the demand predictor (the
-learning component) uses numpy. pytest 7 or newer is needed to run the tests.
+Python 3.10 or newer (the supplied `incident_generator.py` needs 3.10; tested with 3.11, 3.13 and 3.14). The planner
+uses only the standard library; the demand predictor (the learning component) uses numpy. pytest 7 or newer is needed
+to run the tests.
 
 ```
 python -m venv .venv
@@ -51,7 +52,8 @@ environment variable `ERS_SCENARIOS_DIR`).
 ## Running a scenario
 
 ```
-python run.py Scenarios/Scenario1
+python incident_generator.py --seed 2027 --evaluation 8 --output Evaluation2     # once: generated days
+python run.py Evaluation2/Scenario1                                                # any scenario folder
 ```
 
 By default the system repositions idle responders with the trained demand predictor (see Demand predictor below).
@@ -244,9 +246,7 @@ loss on the 24 validation days (early stopping). It writes `models/demand_mlp.np
 and the historical lookup table) and `models/demand_mlp.json` (command, git commit, hyperparameters, training history
 and validation errors). `report` gives the errors of the frozen model on other days. Both compare the network with three
 simple predictors: the zone's count in the last hour, its rate so far today, and its mean at that hour over the
-training days. `report` also prints the mean target per zone output: the generator draws arrivals with exponential
-gaps at a rate that is constant within a phase, so a count is close to Poisson given its rate, and then no predictor
-can have a lower mean squared error than the mean count (the variance of a Poisson count equals its mean).
+training days.
 
 The prediction drives one decision: repositioning (`ers/reposition.py`, on by default).
 After every decision moment, a responder that is free, on duty and not chosen for an incident may move to the anchor
@@ -360,7 +360,7 @@ before that assignment and its priority, and the driving time per assignment com
 
 ```
 pytest                                                   # unit, integration, property and no-future tests
-python -m ers.validator Scenarios/Scenario1 plan.json --stats statistics.txt
+python -m ers.validator Evaluation2/Scenario1 plan.json --stats statistics.txt --moves repositions.json
 python -m experiments.evaluate_days Evaluation --split evaluation --label reposition_mlp
 ```
 

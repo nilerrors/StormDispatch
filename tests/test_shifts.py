@@ -13,7 +13,6 @@ import math
 
 import pytest
 
-from ers.config import Config
 from ers.eligibility import DEADLINE, OFF_DUTY, build_options
 from ers.plan_io import plan_entries
 from ers.shifts import ALWAYS_ON_DUTY, fits_in_shift, next_on_duty, next_shift_start, on_duty
